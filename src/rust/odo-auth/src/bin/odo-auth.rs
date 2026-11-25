@@ -6,7 +6,8 @@ use odo_auth::handler;
 use odo_auth::saml;
 use odo_auth::user;
 use odo_auth::{
-    AppState, CookieConfig, authz_admin, role_assignments, saml_admin, saml_attr_admin, user_admin,
+    AppState, CookieConfig, authz_admin, role_assignments, saml_admin, saml_attr_admin,
+    saml_default_role_admin, user_admin,
 };
 use odo_client::auth::TokenManager;
 use odo_service::health;
@@ -64,6 +65,10 @@ use utoipa::OpenApi;
         saml_attr_admin::create_attr_role_map,
         saml_attr_admin::update_attr_role_map,
         saml_attr_admin::delete_attr_role_map,
+        saml_default_role_admin::list_default_roles,
+        saml_default_role_admin::create_default_role,
+        saml_default_role_admin::update_default_role,
+        saml_default_role_admin::delete_default_role,
         user_admin::user_detail,
         user_admin::update_user,
         user_admin::create_user,
@@ -147,6 +152,12 @@ use utoipa::OpenApi;
         saml_attr_admin::UpdateAttrRoleMapRequest,
         saml_attr_admin::AttrRoleMapIdRequest,
         saml_attr_admin::ListAttrRoleMapsRequest,
+        saml_default_role_admin::DefaultRoleRow,
+        saml_default_role_admin::DefaultRolePage,
+        saml_default_role_admin::ListDefaultRolesRequest,
+        saml_default_role_admin::CreateDefaultRoleRequest,
+        saml_default_role_admin::UpdateDefaultRoleRequest,
+        saml_default_role_admin::DefaultRoleIdRequest,
         user_admin::UserDetailRequest,
         user_admin::UserDetailResponse,
         user_admin::UserAccountRow,
@@ -378,6 +389,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/v1/odo/auth/saml/admin/attr-role-map/delete",
             post(saml_attr_admin::delete_attr_role_map),
+        )
+        .route(
+            "/api/v1/odo/auth/saml/admin/default-role/list",
+            post(saml_default_role_admin::list_default_roles),
+        )
+        .route(
+            "/api/v1/odo/auth/saml/admin/default-role/create",
+            post(saml_default_role_admin::create_default_role),
+        )
+        .route(
+            "/api/v1/odo/auth/saml/admin/default-role/update",
+            post(saml_default_role_admin::update_default_role),
+        )
+        .route(
+            "/api/v1/odo/auth/saml/admin/default-role/delete",
+            post(saml_default_role_admin::delete_default_role),
         )
         .layer(middleware::from_fn(log_access))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth));
