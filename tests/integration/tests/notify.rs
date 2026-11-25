@@ -157,6 +157,146 @@ async fn inbox_dismiss_all() {
     assert_eq!(data["success"], true);
 }
 
+#[tokio::test]
+async fn inbox_mark_all_read_accepts_empty_json_body() {
+    // Current's bell posts `{}`; the optional body must not break it.
+    let c = client();
+    let token = staff_token(&c).await;
+    for op in ["mark-all-read", "dismiss-all"] {
+        let resp = c
+            .post(format!("{}/api/v1/odo/notify/inbox/{op}", notify_base()))
+            .headers(auth_header(&token))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200, "{op}");
+    }
+}
+
+#[tokio::test]
+async fn inbox_rejects_blank_source_service() {
+    let c = client();
+    let token = staff_token(&c).await;
+    for (op, body) in [
+        ("list", json!({"source_service": " "})),
+        ("mark-all-read", json!({"source_service": ""})),
+        ("dismiss-all", json!({"source_service": ""})),
+    ] {
+        let resp = c
+            .post(format!("{}/api/v1/odo/notify/inbox/{op}", notify_base()))
+            .headers(auth_header(&token))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 400, "{op}");
+    }
+}
+
+/// The odo-admin user's inbox: no other test moves its user-wide
+/// watermarks (the unscoped mark-all-read/dismiss-all tests use staff),
+/// so they can't hide this test's notifications mid-run.
+async fn admin_inbox(c: &reqwest::Client, admin: &str, service: &str) -> serde_json::Value {
+    let resp = c
+        .post(format!("{}/api/v1/odo/notify/inbox/list", notify_base()))
+        .headers(auth_header(admin))
+        .json(&json!({"limit": 100, "source_service": service}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    resp.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn inbox_scoped_by_source_service() {
+    let c = client();
+    let admin = ensure_test_template(&c).await;
+    let admin_id = token_user_id(&admin);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    // Fresh services, so earlier runs' notifications don't count.
+    let svc_a = format!("itest-inbox-a-{nanos}");
+    let svc_b = format!("itest-inbox-b-{nanos}");
+
+    for service in [&svc_a, &svc_a, &svc_b] {
+        let resp = c
+            .post(format!("{}/api/v1/odo/notify/enqueue", notify_base()))
+            .headers(auth_header(&admin))
+            .json(&json!({
+                "recipients": [{"type": "user", "user_id": admin_id, "channels": ["in_app"]}],
+                "template_code": TEST_TEMPLATE,
+                "template_variables": {"recipient_name": "Test", "action_url": "/itest/inbox"},
+                "source_service": service,
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+    }
+
+    let a = admin_inbox(&c, &admin, &svc_a).await;
+    assert_eq!(a["total"], 2);
+    assert_eq!(a["unread_count"], 2);
+    let items = a["notifications"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|n| n["source_service"] == svc_a.as_str()));
+
+    // Scoped mark-all-read leaves the other service's unread.
+    let resp = c
+        .post(format!(
+            "{}/api/v1/odo/notify/inbox/mark-all-read",
+            notify_base()
+        ))
+        .headers(auth_header(&admin))
+        .json(&json!({"source_service": svc_a}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let a = admin_inbox(&c, &admin, &svc_a).await;
+    assert_eq!(a["unread_count"], 0);
+    assert!(
+        a["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["is_read"] == true)
+    );
+    assert_eq!(admin_inbox(&c, &admin, &svc_b).await["unread_count"], 1);
+
+    // Scoped dismiss-all leaves the other service's visible.
+    let resp = c
+        .post(format!(
+            "{}/api/v1/odo/notify/inbox/dismiss-all",
+            notify_base()
+        ))
+        .headers(auth_header(&admin))
+        .json(&json!({"source_service": svc_a}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(admin_inbox(&c, &admin, &svc_a).await["total"], 0);
+    assert_eq!(admin_inbox(&c, &admin, &svc_b).await["total"], 1);
+
+    // Leave the admin's inbox as it was.
+    let resp = c
+        .post(format!(
+            "{}/api/v1/odo/notify/inbox/dismiss-all",
+            notify_base()
+        ))
+        .headers(auth_header(&admin))
+        .json(&json!({"source_service": svc_b}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+}
+
 // --- Enqueue ---
 
 #[tokio::test]
