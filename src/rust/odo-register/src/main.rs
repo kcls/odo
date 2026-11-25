@@ -1,8 +1,8 @@
 //! odo-register: apply an app-registration manifest to the odo platform.
 //!
 //! Apps install their platform data (permissions, roles, grants,
-//! notification templates, asset directories, SAML attribute->role maps)
-//! and dev/test fixtures (users, role assignments) by describing them in a
+//! notification templates, asset directories, SAML attribute->role maps,
+//! SAML default roles) and dev/test fixtures (users, role assignments) by describing them in a
 //! JSON manifest and running this tool with the `odo-registration` machine
 //! account. Installations use the same mechanism for their own org
 //! structure. Upsert-only semantics: nothing is ever updated or deleted,
@@ -18,14 +18,19 @@
 //! Ordering within a manifest is fixed and dependency-correct:
 //! org unit types -> org units -> permissions -> roles -> grants ->
 //! templates -> directories -> SAML IdPs -> SPs -> attributes -> maps ->
-//! users -> user role assignments. (Directories reference permission
-//! codes; maps and assignments reference roles; assignments reference org
-//! units.) A plan cannot look up what an earlier section has yet to
+//! default roles -> users -> user role assignments. (Directories reference
+//! permission codes; maps, default roles and assignments reference roles;
+//! assignments reference org units.) A plan cannot look up what an earlier section has yet to
 //! create, so such items are reported as "create, after <dependency>".
 //!
 //! SAML maps apply to every active IdP that defines the manifest's
 //! `attr_key`; installs without SSO (or without the attribute) skip them
 //! with a notice.
+//!
+//! `saml_default_roles` lists roles every SAML sign-in grants, whatever
+//! the user's attributes: `[{"role": "<code>", "is_active": true}]`, with
+//! `is_active` optional (true). They are registered whether or not the
+//! install has SSO; without it they simply never apply.
 //!
 //! Org structure is addressed by natural key throughout -- units by
 //! `code`, unit types by `label` -- never by database id, so one manifest
@@ -89,6 +94,8 @@ struct Manifest {
     #[serde(default)]
     saml_attr_role_maps: Option<SamlMaps>,
     #[serde(default)]
+    saml_default_roles: Vec<DefaultRoleSpec>,
+    #[serde(default)]
     users: Vec<Value>,
     #[serde(default)]
     user_role_assignments: Vec<Assignment>,
@@ -145,6 +152,24 @@ struct SamlMaps {
     maps: Vec<Value>,
 }
 
+/// A role every SAML sign-in grants (authz.saml_default_role), at the
+/// user's SAML working locations, alongside the attribute maps.
+#[derive(Deserialize)]
+struct DefaultRoleSpec {
+    role: String,
+    #[serde(default)]
+    is_active: Option<bool>,
+}
+
+impl DefaultRoleSpec {
+    /// The create body, and what an existing row is compared with: an
+    /// unspecified `is_active` is left out, so it is neither sent nor
+    /// compared.
+    fn body(&self) -> Value {
+        strip_nulls(&json!({"role": self.role, "is_active": self.is_active}))
+    }
+}
+
 /// A SAML service provider: this installation's own SAML identity.
 ///
 /// No signing material: odo never signs anything, so the SP has no key
@@ -187,6 +212,8 @@ const PAGE_LIMIT: usize = 200;
 const UNIT_TYPE_LIST: &str = "/api/v1/odo/org/admin/unit-type/list";
 const IDP_LIST: &str = "/api/v1/odo/auth/saml/admin/idp/list";
 const ATTRIBUTE_LIST: &str = "/api/v1/odo/auth/saml/admin/attribute/list";
+const DEFAULT_ROLE_LIST: &str = "/api/v1/odo/auth/saml/admin/default-role/list";
+const DEFAULT_ROLE_CREATE: &str = "/api/v1/odo/auth/saml/admin/default-role/create";
 
 /// `--plan --detailed-exitcode`: the plan would create something. Not 2,
 /// which usage errors already return.
@@ -1389,6 +1416,48 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
+    /// Register SAML default roles. Each role must exist already or be
+    /// created earlier in this run, as for role grants.
+    async fn default_roles(&mut self, specs: &[DefaultRoleSpec]) -> Result<(), String> {
+        let roles: HashSet<String> = self
+            .client
+            .list_all("/api/v1/odo/auth/authz/role/list")
+            .await?
+            .iter()
+            .filter_map(|r| r["code"].as_str().map(str::to_string))
+            .collect();
+        let existing = index_by(self.client.list_all(DEFAULT_ROLE_LIST).await?, "role");
+
+        let mut section = Section::new("saml default roles");
+        let mut seen = HashSet::new();
+        for spec in specs {
+            let role = spec.role.trim().to_string();
+            if !seen.insert(role.clone()) {
+                section.push(role, repeated());
+                continue;
+            }
+            let body = spec.body();
+            if let Some(row) = existing.get(&role) {
+                section.push(role, compare(&body, row));
+                continue;
+            }
+            let after = if roles.contains(&role) {
+                None
+            } else if self.planned.roles.contains(&role) {
+                Some(format!("role {role}"))
+            } else {
+                return Err(format!(
+                    "saml default role '{role}': the role does not exist, and no \
+                     manifest in this run creates it"
+                ));
+            };
+            self.create(&mut section, role, after, DEFAULT_ROLE_CREATE, &body)
+                .await?;
+        }
+        self.finish(section);
+        Ok(())
+    }
+
     /// The registered user a manifest user names, by uuid when it carries
     /// one and by username otherwise. A uuid that is not registered but
     /// whose username is taken finds that other user, which is the case
@@ -1679,6 +1748,9 @@ impl<'a> Run<'a> {
         if let Some(saml) = &manifest.saml_attr_role_maps {
             self.attr_role_maps(saml).await?;
         }
+        if !manifest.saml_default_roles.is_empty() {
+            self.default_roles(&manifest.saml_default_roles).await?;
+        }
         if !manifest.users.is_empty() {
             self.users(&manifest.users).await?;
         }
@@ -1967,6 +2039,63 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0, "no site manifests found to check");
+    }
+
+    /// Default roles parse as a list of role codes with an optional
+    /// is_active, and an unspecified is_active is neither sent nor
+    /// compared.
+    #[test]
+    fn saml_default_roles_parse_and_shape_their_bodies() {
+        let m: Manifest = serde_json::from_str(
+            r#"{"saml_default_roles": [
+                {"role": "incident-staff"},
+                {"role": "ideal-user", "is_active": false}
+            ]}"#,
+        )
+        .expect("manifest parses");
+        assert_eq!(m.saml_default_roles.len(), 2);
+        assert_eq!(
+            m.saml_default_roles[0].body(),
+            json!({"role": "incident-staff"})
+        );
+        assert_eq!(
+            m.saml_default_roles[1].body(),
+            json!({"role": "ideal-user", "is_active": false})
+        );
+    }
+
+    /// A registered default role is compared on is_active only when the
+    /// manifest says, and never updated (registration reports the
+    /// difference instead).
+    #[test]
+    fn a_registered_default_role_is_compared_not_changed() {
+        let row =
+            json!({"id": 3, "role": "ideal-user", "role_label": "IdeaL User", "is_active": false});
+        let unspecified = DefaultRoleSpec {
+            role: "ideal-user".into(),
+            is_active: None,
+        };
+        assert_eq!(compare(&unspecified.body(), &row), Action::Unchanged);
+
+        let active = DefaultRoleSpec {
+            role: "ideal-user".into(),
+            is_active: Some(true),
+        };
+        match compare(&active.body(), &row) {
+            Action::Differs(diffs) => {
+                assert_eq!(diffs.len(), 1);
+                assert_eq!(diffs[0].field, "is_active");
+            }
+            other => panic!("expected a difference, got {other:?}"),
+        }
+    }
+
+    /// A manifest without the key has no default roles: older manifests
+    /// keep working.
+    #[test]
+    fn saml_default_roles_are_optional() {
+        let m: Manifest = serde_json::from_str("{}").expect("manifest parses");
+        assert!(m.saml_default_roles.is_empty());
     }
 
     /// Signing material in a manifest is a leftover from before
