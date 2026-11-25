@@ -367,7 +367,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Soft-deletes the file_upload row and unlinks the on-disk file */
+            /** @description Soft-deletes the file_upload row and unlinks the on-disk file. Requires the write permission of the file's directory */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -391,7 +391,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description File metadata for the requested ids (missing/deleted ids are silently omitted) */
+            /** @description File metadata for the requested ids. Missing and deleted ids, and files in a directory whose read permission the caller lacks, are silently omitted */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -738,6 +738,151 @@ async fn files_delete_twice_is_invalid_input() {
     assert_eq!(resp.status(), 400);
 }
 
+// --- files/get and files/delete permissions ---
+
+/// Upload a document as staff into `e2e-assets/files` (read and write:
+/// `odo.auth.session`); returns (id, relative_path).
+async fn staff_upload(c: &reqwest::Client, name: &str) -> (i64, String) {
+    let token = staff_token(c).await;
+    let path = create_test_file(name, b"permission checks");
+    let resp = upload_file(&token, &path, "document", "e2e-file", None).await;
+    std::fs::remove_file(&path).ok();
+    assert_eq!(resp.status(), 200);
+    let data: serde_json::Value = resp.json().await.unwrap();
+    (
+        data["id"].as_i64().unwrap(),
+        data["relative_path"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn files_post(
+    c: &reqwest::Client,
+    token: &str,
+    op: &str,
+    body: serde_json::Value,
+) -> reqwest::Response {
+    c.post(format!("{}/api/v1/odo/asset/files/{op}", asset_base()))
+        .headers(auth_header(token))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn files_get_and_delete_require_the_directory_permissions() {
+    let c = client();
+    let admin = odo_admin_token(&c).await;
+    let staff = staff_token(&c).await;
+    let (id, relative_path) = staff_upload(&c, "odo_test_guarded.txt").await;
+
+    // Guard exactly this file with a permission nobody holds: the longest
+    // registered prefix wins, so the uploader loses read and write on it.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let perm = format!("itest.guard.{nanos}");
+    let resp = c
+        .post(format!(
+            "{}/api/v1/odo/auth/authz/permission/create",
+            auth_base()
+        ))
+        .headers(auth_header(&admin))
+        .json(&serde_json::json!({"code": perm, "description": "itest guard perm"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let resp = c
+        .post(dir_url("/create"))
+        .headers(auth_header(&admin))
+        .json(&serde_json::json!({"path": relative_path, "read_perm": perm, "write_perm": perm}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+
+    // Without read: omitted from files/get, as a missing id would be.
+    let resp = files_post(&c, &staff, "get", serde_json::json!({"ids": [id]})).await;
+    assert_eq!(resp.status(), 200);
+    let data: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 0);
+
+    // Without write: delete refused, even for the uploader.
+    let resp = files_post(&c, &staff, "delete", serde_json::json!({"id": id})).await;
+    assert_eq!(resp.status(), 403);
+
+    // Lift the guard: readable and deletable again.
+    let resp = c
+        .post(dir_url("/delete"))
+        .headers(auth_header(&admin))
+        .json(&serde_json::json!({"path": relative_path}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let resp = files_post(&c, &staff, "get", serde_json::json!({"ids": [id]})).await;
+    let data: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(data["files"].as_array().unwrap().len(), 1);
+    let resp = files_post(&c, &staff, "delete", serde_json::json!({"id": id})).await;
+    assert_eq!(resp.status(), 200);
+
+    let resp = c
+        .post(format!(
+            "{}/api/v1/odo/auth/authz/permission/delete",
+            auth_base()
+        ))
+        .headers(auth_header(&admin))
+        .json(&serde_json::json!({"code": perm}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+}
+
+#[tokio::test]
+async fn files_delete_by_another_user_with_write_permission() {
+    // Deletion follows the directory's write permission, not the
+    // uploader: apps remove files their other users uploaded.
+    let c = client();
+    let admin = odo_admin_token(&c).await;
+    let (id, _) = staff_upload(&c, "odo_test_other_deleter.txt").await;
+    let resp = files_post(&c, &admin, "delete", serde_json::json!({"id": id})).await;
+    assert_eq!(resp.status(), 200);
+}
+
+#[tokio::test]
+async fn retrieve_image_is_privately_cacheable() {
+    let c = client();
+    let token = staff_token(&c).await;
+    let path = create_test_file("odo_test_cache.png", b"not really a png");
+    let resp = upload_file(&token, &path, "photo", "e2e-file", None).await;
+    std::fs::remove_file(&path).ok();
+    assert_eq!(resp.status(), 200);
+    let relative_path = resp.json::<serde_json::Value>().await.unwrap()["relative_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let resp = c
+        .get(format!(
+            "{}/api/v1/odo/asset/files/{relative_path}",
+            asset_base()
+        ))
+        .headers(auth_header(&token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        resp.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("private, max-age=86400")
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Durable-references changes: stable uuid + files/get include_deleted.
 // Soft-deleted fixture is created live (upload -> delete).
