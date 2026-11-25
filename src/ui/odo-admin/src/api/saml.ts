@@ -1,13 +1,15 @@
 /**
  * Typed client for the odo-auth SAML admin endpoints: identity
- * providers, service providers, tracked assertion attributes, and
- * attribute-to-role mappings.
+ * providers, service providers, tracked assertion attributes,
+ * attribute-to-role mappings, and default roles (granted on every SAML
+ * sign-in).
  *
  * The SP has no signing material of its own (odo never signs; see
  * odo:006_drop_sp_signing_material). An SP's `idp_x509_cert` is the
  * *IdP's* certificate, used to verify incoming assertions.
  */
 import { apiPost } from "./client"
+import { fetchAllPages } from "./paging"
 import type { components } from "./types/odo-auth"
 
 type S = components["schemas"]
@@ -17,6 +19,7 @@ export type SpRow = S["SpRow"]
 export type AttributeRow = S["AttributeRow"]
 export type AttrRoleMapRow = S["AttrRoleMapRow"]
 export type AttrRoleMapPage = S["AttrRoleMapPage"]
+export type DefaultRoleRow = S["DefaultRoleRow"]
 
 /** Value normalizers the server understands (auth.normalize_saml_attr_value). */
 export const NORMALIZERS = ["split_slash_first", "split_slash_last"] as const
@@ -80,5 +83,19 @@ export const samlApi = {
   },
   deleteMapping(id: number): Promise<S["SamlAdminSuccessResponse"]> {
     return apiPost(`${BASE}/attr-role-map/delete`, { id })
+  },
+
+  /** Default roles are a short list (at most one row per role): all of them. */
+  listDefaultRoles(): Promise<DefaultRoleRow[]> {
+    return fetchAllPages((page) => apiPost<S["DefaultRolePage"]>(`${BASE}/default-role/list`, page))
+  },
+  createDefaultRole(params: S["CreateDefaultRoleRequest"]): Promise<DefaultRoleRow> {
+    return apiPost(`${BASE}/default-role/create`, params)
+  },
+  updateDefaultRole(id: number, params: Omit<S["UpdateDefaultRoleRequest"], "id">): Promise<DefaultRoleRow> {
+    return apiPost(`${BASE}/default-role/update`, { id, ...params })
+  },
+  deleteDefaultRole(id: number): Promise<S["SamlAttrSuccessResponse"]> {
+    return apiPost(`${BASE}/default-role/delete`, { id })
   },
 }
