@@ -484,6 +484,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/odo/auth/saml/admin/default-role/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_default_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/odo/auth/saml/admin/default-role/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_default_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/odo/auth/saml/admin/default-role/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["list_default_roles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/odo/auth/saml/admin/default-role/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update_default_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/odo/auth/saml/admin/idp/create": {
         parameters: {
             query?: never;
@@ -919,6 +983,11 @@ export interface components {
             label: string;
             normalizer?: string | null;
         };
+        CreateDefaultRoleRequest: {
+            /** @description Defaults to true. */
+            is_active?: boolean | null;
+            role: string;
+        };
         CreateIdpRequest: {
             allow_idp_initiated?: boolean | null;
             attribute_mapping?: unknown;
@@ -979,6 +1048,27 @@ export interface components {
              *     registration pin well-known uuids). Random when omitted.
              */
             uuid?: string | null;
+        };
+        DefaultRoleIdRequest: {
+            /** Format: int32 */
+            id: number;
+        };
+        /** @description One page of SAML default roles. */
+        DefaultRolePage: {
+            /** @description The rows on this page. */
+            rows: components["schemas"]["DefaultRoleRow"][];
+            /**
+             * Format: int64
+             * @description Total rows matching the filter, ignoring limit/offset.
+             */
+            total: number;
+        };
+        DefaultRoleRow: {
+            /** Format: int32 */
+            id: number;
+            is_active: boolean;
+            role: string;
+            role_label: string;
         };
         GetUserOptions: {
             /**
@@ -1062,6 +1152,12 @@ export interface components {
         };
         ListAttributesResponse: {
             attributes: components["schemas"]["AttributeRow"][];
+        };
+        ListDefaultRolesRequest: components["schemas"]["Page"] & components["schemas"]["Sort"] & {
+            /** @description Restrict to active (true) or inactive (false) default roles. */
+            is_active?: boolean | null;
+            /** @description Case-insensitive substring match on the role's code or label. */
+            search?: string | null;
         };
         ListIdpsResponse: {
             idps: components["schemas"]["IdpRow"][];
@@ -1403,6 +1499,11 @@ export interface components {
             label?: string | null;
             /** @description Empty string clears the normalizer. */
             normalizer?: string | null;
+        };
+        UpdateDefaultRoleRequest: {
+            /** Format: int32 */
+            id: number;
+            is_active?: boolean | null;
         };
         UpdateIdpRequest: {
             allow_idp_initiated?: boolean | null;
@@ -2345,6 +2446,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttributeRow"];
+                };
+            };
+        };
+    };
+    create_default_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDefaultRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Newly-created SAML default role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultRoleRow"];
+                };
+            };
+        };
+    };
+    delete_default_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultRoleIdRequest"];
+            };
+        };
+        responses: {
+            /** @description SAML default role deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamlAttrSuccessResponse"];
+                };
+            };
+        };
+    };
+    list_default_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListDefaultRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description Filtered SAML default roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultRolePage"];
+                };
+            };
+        };
+    };
+    update_default_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDefaultRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated SAML default role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultRoleRow"];
                 };
             };
         };

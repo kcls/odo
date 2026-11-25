@@ -10,7 +10,9 @@ use axum::Json;
 use axum::extract::State;
 use odo_client::context::RequestContext;
 use odo_client::error::{ApiResult, LocalError};
-use odo_entity::authz::{permission, role, role_permission, saml_attr_role_map, usr_role_org_map};
+use odo_entity::authz::{
+    permission, role, role_permission, saml_attr_role_map, saml_default_role, usr_role_org_map,
+};
 use odo_service::admin::{
     Page, Paginated, Sort, clean_code, clean_optional, clean_required, clean_search, contains_ci,
     map_unique_violation,
@@ -681,6 +683,23 @@ pub async fn delete_role(
             format!(
                 "Role is referenced by {saml_count} SAML attribute mapping(s); remove the mappings first."
             ),
+        )
+        .into());
+    }
+
+    // The default-role row would go with the role (its foreign key
+    // cascades), silently changing what every SAML sign-in grants.
+    let is_saml_default = saml_default_role::Entity::find()
+        .filter(saml_default_role::Column::Role.eq(&params.code))
+        .count(&state.db)
+        .await?
+        > 0;
+
+    if is_saml_default {
+        return Err(LocalError::conflict(
+            "ROLE_SAML_DEFAULT",
+            None,
+            "Role is a SAML default role; remove it from the default roles first.",
         )
         .into());
     }

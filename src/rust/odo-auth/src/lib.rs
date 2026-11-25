@@ -6,6 +6,7 @@ pub mod role_assignments;
 pub mod saml;
 pub mod saml_admin;
 pub mod saml_attr_admin;
+pub mod saml_default_role_admin;
 pub mod user;
 pub mod user_admin;
 

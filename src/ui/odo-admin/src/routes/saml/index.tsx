@@ -11,22 +11,24 @@ import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { loadNamespaces } from "@/i18n"
+import { DefaultRoles } from "./default-roles"
 import { IdpDialog } from "./idp-dialog"
 import { ServiceProviders } from "./service-providers"
 
 export async function loader() {
-  const [idps, sps, perms] = await Promise.all([
+  const [idps, sps, defaultRoles, perms] = await Promise.all([
     samlApi.listIdps(),
     samlApi.listSps(),
+    samlApi.listDefaultRoles(),
     checkPerms({ canWrite: PERMS.SAML_WRITE }),
     loadNamespaces("saml"),
   ])
   // SPs not linked to any IdP appear nowhere else, so list them here.
-  return { idps, unlinkedSps: sps.filter((sp) => sp.idp == null), ...perms }
+  return { idps, unlinkedSps: sps.filter((sp) => sp.idp == null), defaultRoles, ...perms }
 }
 
 export function Component() {
-  const { idps, unlinkedSps, canWrite } = useLoaderData<typeof loader>()
+  const { idps, unlinkedSps, defaultRoles, canWrite } = useLoaderData<typeof loader>()
   const { t } = useTranslation("saml")
   const navigate = useNavigate()
   const revalidator = useRevalidator()
@@ -93,6 +95,8 @@ export function Component() {
           empty={t("noIdps")}
         />
       </div>
+
+      <DefaultRoles defaults={defaultRoles} canWrite={canWrite} onChanged={() => void revalidator.revalidate()} />
 
       {unlinkedSps.length > 0 && (
         <ServiceProviders

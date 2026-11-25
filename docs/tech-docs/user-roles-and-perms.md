@@ -80,3 +80,53 @@ User roles and permissions are primarily expressed through 4 DB tables.
 * ```authz.usr_role_org_map```
   * Links a user to a role at an org unit, including its descendant org units.
 
+* ```authz.saml_attr_role_map``` and ```authz.saml_default_role```
+  * Roles granted automatically to users who sign in through SAML; see
+    below.
+
+## Roles from SAML Sign-in
+
+A user who signs in through SAML is granted roles automatically, from
+two sources:
+
+* **Attribute mappings** (`authz.saml_attr_role_map`): a role for each
+  active mapping whose attribute value matches one of the user's SAML
+  attributes (e.g. job title "Branch Manager" -> `branch-manager`).
+* **Default roles** (`authz.saml_default_role`): roles every SAML user
+  gets, whatever their attributes, e.g. an app's "all staff" role, which
+  would otherwise need a mapping for every job title.
+
+Both are granted at each of the user's SAML working locations (the org
+units matched from location-flagged attributes), flagged
+`is_managed_by_saml`, by `authz.sync_saml_auto_roles()`. That runs on
+every SAML sign-in, so a change to either reaches a user at their next
+sign-in. A SAML-managed assignment is removed at the sync once neither
+an active mapping nor an active default role calls for it at that
+location; manual assignments are never touched. A SAML user with no
+working location gets no automatic roles of either kind.
+
+Manage both in odo-admin (SAML: an identity provider's page for its
+mappings, the SAML overview for default roles), with `odo.auth.saml.read`
+and `odo.auth.saml.write`. A role can't be deleted while a mapping or a
+default role refers to it.
+
+Manifests register them with odo-register (`load-data-manifest.sh`),
+upsert-only like everything else there:
+
+```json
+{
+  "saml_attr_role_maps": {
+    "attr_key": "Title",
+    "maps": [{ "role": "branch-manager", "attr_value": "Branch Manager" }]
+  },
+  "saml_default_roles": [
+    { "role": "incident-staff" },
+    { "role": "ideal-user", "is_active": true }
+  ]
+}
+```
+
+`is_active` is optional (true). A default role's role must exist, or be
+created earlier in the same run. Default roles are site data: which apps'
+roles every staff member gets is a site's decision, so they belong in a
+site's manifests (odo-deploy), not an app's.
