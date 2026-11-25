@@ -6,4 +6,5 @@ pub mod permission;
 pub mod role;
 pub mod role_permission;
 pub mod saml_attr_role_map;
+pub mod saml_default_role;
 pub mod usr_role_org_map;

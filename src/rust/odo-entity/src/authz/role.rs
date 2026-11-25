@@ -20,6 +20,8 @@ pub enum Relation {
     RolePermission,
     #[sea_orm(has_many = "super::saml_attr_role_map::Entity")]
     SamlAttrRoleMap,
+    #[sea_orm(has_one = "super::saml_default_role::Entity")]
+    SamlDefaultRole,
     #[sea_orm(has_many = "super::usr_role_org_map::Entity")]
     UsrRoleOrgMap,
 }
@@ -33,6 +35,12 @@ impl Related<super::role_permission::Entity> for Entity {
 impl Related<super::saml_attr_role_map::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::SamlAttrRoleMap.def()
+    }
+}
+
+impl Related<super::saml_default_role::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::SamlDefaultRole.def()
     }
 }
 
