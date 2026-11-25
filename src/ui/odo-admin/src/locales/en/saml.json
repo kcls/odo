@@ -1,6 +1,6 @@
 {
   "title": "SAML",
-  "subtitle": "Identity providers your users sign in with. Open one to manage its service providers, attributes, and role mappings.",
+  "subtitle": "Identity providers your users sign in with, and the roles every SAML sign-in grants. Open a provider to manage its service providers, attributes, and role mappings.",
   "newIdp": "New identity provider",
   "idps": "Identity providers",
   "columns": {
@@ -160,5 +160,29 @@
     "deleteTitle": "Delete role mapping?",
     "deleteBody": "{{value}} will no longer grant {{role}}.",
     "deleted": "Deleted the mapping for {{value}}"
+  },
+  "defaultRoles": {
+    "title": "Default roles",
+    "description": "Every user who signs in through SAML is granted these roles at their working locations, whatever their attributes. Changes reach each user at their next sign-in.",
+    "new": "Add default role",
+    "none": "No default roles. SAML users get only the roles their attributes map to.",
+    "columns": {
+      "role": "Role",
+      "status": "Status"
+    },
+    "editLabel": "Edit default role {{role}}",
+    "deleteLabel": "Remove default role {{role}}",
+    "createTitle": "Add a default role",
+    "editTitle": "Edit default role",
+    "role": "Role",
+    "rolePlaceholder": "Choose a role",
+    "roleSearch": "Search roles",
+    "rolesFailed": "Could not load the role list.",
+    "isActive": "Active",
+    "isActiveHint": "An inactive default role is kept but granted to no one; users who hold it through it lose it at their next sign-in.",
+    "saved": "Saved default role {{role}}",
+    "deleteTitle": "Remove default role?",
+    "deleteBody": "SAML users will no longer be granted {{role}} by default. Those who hold it only through this lose it at their next sign-in.",
+    "deleted": "Removed default role {{role}}"
   }
 }
