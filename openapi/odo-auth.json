@@ -1032,6 +1032,146 @@
         ]
       }
     },
+    "/api/v1/odo/auth/saml/admin/default-role/create": {
+      "post": {
+        "tags": [
+          "saml-admin"
+        ],
+        "operationId": "create_default_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDefaultRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Newly-created SAML default role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultRoleRow"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/odo/auth/saml/admin/default-role/delete": {
+      "post": {
+        "tags": [
+          "saml-admin"
+        ],
+        "operationId": "delete_default_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultRoleIdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "SAML default role deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamlAttrSuccessResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/odo/auth/saml/admin/default-role/list": {
+      "post": {
+        "tags": [
+          "saml-admin"
+        ],
+        "operationId": "list_default_roles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListDefaultRolesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Filtered SAML default roles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultRolePage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/odo/auth/saml/admin/default-role/update": {
+      "post": {
+        "tags": [
+          "saml-admin"
+        ],
+        "operationId": "update_default_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDefaultRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated SAML default role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultRoleRow"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/odo/auth/saml/admin/idp/create": {
       "post": {
         "tags": [
@@ -2010,6 +2150,24 @@
           }
         }
       },
+      "CreateDefaultRoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "is_active": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Defaults to true."
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
       "CreateIdpRequest": {
         "type": "object",
         "required": [
@@ -2229,6 +2387,64 @@
               "null"
             ],
             "description": "Pin the stable uuid (durable references; fixtures and app\nregistration pin well-known uuids). Random when omitted."
+          }
+        }
+      },
+      "DefaultRoleIdRequest": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DefaultRolePage": {
+        "type": "object",
+        "description": "One page of SAML default roles.",
+        "required": [
+          "rows",
+          "total"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DefaultRoleRow"
+            },
+            "description": "The rows on this page."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total rows matching the filter, ignoring limit/offset."
+          }
+        }
+      },
+      "DefaultRoleRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "role_label",
+          "is_active"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          },
+          "role_label": {
+            "type": "string"
           }
         }
       },
@@ -2483,6 +2699,35 @@
             }
           }
         }
+      },
+      "ListDefaultRolesRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page"
+          },
+          {
+            "$ref": "#/components/schemas/Sort"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "is_active": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Restrict to active (true) or inactive (false) default roles."
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Case-insensitive substring match on the role's code or label."
+              }
+            }
+          }
+        ]
       },
       "ListIdpsResponse": {
         "type": "object",
@@ -3463,6 +3708,24 @@
               "null"
             ],
             "description": "Empty string clears the normalizer."
+          }
+        }
+      },
+      "UpdateDefaultRoleRequest": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "is_active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
