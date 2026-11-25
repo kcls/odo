@@ -114,16 +114,42 @@ fn directory_perm<'a>(
     })
 }
 
-async fn require_perm(state: &AppState, perm: &str) -> Result<(), LocalError> {
-    // Check at the caller's currently-selected org unit (from their JWT),
-    // falling back to root (None) when the token carries no org unit.
-    let org_unit = RequestContext::claims()
-        .and_then(|c| c.org_unit)
-        .and_then(|ou| sea_orm::prelude::Uuid::parse_str(&ou).ok());
+/// The distinct permissions guarding a set of paths, sorted, so a batch
+/// costs one auth round-trip per permission rather than per path. Paths no
+/// directory covers contribute nothing.
+fn distinct_perms<'a, 'p>(
+    dirs: &'a [asset_directory::Model],
+    paths: impl IntoIterator<Item = &'p str>,
+    access: Access,
+) -> Vec<&'a str> {
+    let mut perms: Vec<&str> = paths
+        .into_iter()
+        .filter_map(|p| directory_perm(dirs, p, access))
+        .collect();
+    perms.sort_unstable();
+    perms.dedup();
+    perms
+}
 
+/// The caller's currently-selected org unit (from their JWT); None (root)
+/// when the token carries none.
+fn token_org_unit() -> Option<sea_orm::prelude::Uuid> {
+    RequestContext::claims()
+        .and_then(|c| c.org_unit)
+        .and_then(|ou| sea_orm::prelude::Uuid::parse_str(&ou).ok())
+}
+
+async fn require_perm(state: &AppState, perm: &str) -> Result<(), LocalError> {
     state
         .auth_client
-        .permission_required_uuid(perm, org_unit.as_ref())
+        .permission_required_uuid(perm, token_org_unit().as_ref())
+        .await
+}
+
+async fn has_perm(state: &AppState, perm: &str) -> Result<bool, LocalError> {
+    state
+        .auth_client
+        .user_has_permission_uuid(perm, token_org_unit().as_ref())
         .await
 }
 
@@ -581,23 +607,37 @@ pub async fn retrieve(
     };
 
     let headers = resp.headers_mut();
-    if content_type.starts_with("image/") || content_type == "application/pdf" {
-        headers.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("public, max-age=86400"),
-        );
-    } else {
-        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        if let Some(disposition) = full_path
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control(content_type)),
+    );
+    if !is_inline_type(content_type)
+        && let Some(disposition) = full_path
             .file_name()
             .and_then(|n| n.to_str())
             .and_then(|n| HeaderValue::from_str(&format!("attachment; filename=\"{n}\"")).ok())
-        {
-            headers.insert(header::CONTENT_DISPOSITION, disposition);
-        }
+    {
+        headers.insert(header::CONTENT_DISPOSITION, disposition);
     }
 
     resp
+}
+
+/// Images and PDFs render inline; everything else downloads as an
+/// attachment.
+fn is_inline_type(content_type: &str) -> bool {
+    content_type.starts_with("image/") || content_type == "application/pdf"
+}
+
+/// Every file is behind a JWT or a signed URL, so no response may sit in
+/// a shared cache, where it could be served to someone without the read
+/// permission. Inline types may still be kept by the browser for a day.
+fn cache_control(content_type: &str) -> &'static str {
+    if is_inline_type(content_type) {
+        "private, max-age=86400"
+    } else {
+        "no-cache"
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -682,13 +722,7 @@ pub async fn sign_urls(
     // One registry fetch, and one auth round-trip per distinct permission
     // rather than per path.
     let dirs = asset_directory::Entity::find().all(&state.db).await?;
-    let mut perms: Vec<&str> = cleaned
-        .iter()
-        .filter_map(|p| directory_perm(&dirs, p, Access::Read))
-        .collect();
-    perms.sort_unstable();
-    perms.dedup();
-    for perm in perms {
+    for perm in distinct_perms(&dirs, cleaned.iter().map(String::as_str), Access::Read) {
         require_perm(&state, perm).await?;
     }
 
@@ -776,7 +810,7 @@ pub struct GetFilesResponse {
     post,
     path = "/api/v1/odo/asset/files/get",
     request_body = GetFilesRequest,
-    responses((status = 200, body = GetFilesResponse, description = "File metadata for the requested ids (missing/deleted ids are silently omitted)")),
+    responses((status = 200, body = GetFilesResponse, description = "File metadata for the requested ids. Missing and deleted ids, and files in a directory whose read permission the caller lacks, are silently omitted")),
     security(("bearer" = [])),
     tag = "asset"
 )]
@@ -784,10 +818,10 @@ pub async fn get_files(
     State(state): State<Arc<AppState>>,
     Json(params): Json<GetFilesRequest>,
 ) -> ApiResult<Json<GetFilesResponse>> {
-    // Authentication is enforced by the route's middleware; no extra
-    // permission gate here — file metadata is not sensitive on its own
-    // (the storage path can't be turned into a URL without going
-    // through `/files/{path}` which re-validates auth).
+    // Metadata (names, uploaders, which files exist) is held to the same
+    // read permission as the bytes. Unreadable files are omitted rather
+    // than failing the batch: callers already treat an omitted id as
+    // unavailable, and a 403 would reveal that the id exists.
     let uuids: Vec<sea_orm::prelude::Uuid> =
         params.uuids.iter().filter_map(|u| u.parse().ok()).collect();
     if params.ids.is_empty() && uuids.is_empty() {
@@ -806,6 +840,25 @@ pub async fn get_files(
         query = query.filter(file_upload::Column::DeletedAt.is_null());
     }
     let rows = query.all(&state.db).await?;
+
+    let dirs = asset_directory::Entity::find().all(&state.db).await?;
+    let mut granted: Vec<&str> = Vec::new();
+    for perm in distinct_perms(
+        &dirs,
+        rows.iter().map(|m| m.relative_path.as_str()),
+        Access::Read,
+    ) {
+        if has_perm(&state, perm).await? {
+            granted.push(perm);
+        }
+    }
+    let rows: Vec<file_upload::Model> = rows
+        .into_iter()
+        .filter(|m| {
+            directory_perm(&dirs, &m.relative_path, Access::Read)
+                .is_none_or(|perm| granted.contains(&perm))
+        })
+        .collect();
 
     // Resolve uploader uuids in one query (odo-internal join).
     let uploader_ids: Vec<i32> = rows.iter().map(|m| m.uploaded_by).collect();
@@ -846,6 +899,12 @@ pub async fn get_files(
 // on-disk file. We do soft-delete rather than hard-delete so callers
 // referencing the id (activity logs, audit trails) don't break.
 //
+// The caller needs the write permission of the file's directory, as for
+// an upload there. Deliberately not limited to the uploader: apps delete
+// files their other users uploaded (Current removes a patron photo for
+// whoever holds `current.patron.write`), and a directory has no separate
+// "manage" permission to say who else may.
+//
 // The on-disk delete is best-effort: failures are logged but don't
 // fail the request, since the row is already marked deleted. The
 // alternative — making the DB write conditional on the file delete —
@@ -875,7 +934,7 @@ pub struct DeleteFileResponse {
     post,
     path = "/api/v1/odo/asset/files/delete",
     request_body = DeleteFileRequest,
-    responses((status = 200, body = DeleteFileResponse, description = "Soft-deletes the file_upload row and unlinks the on-disk file")),
+    responses((status = 200, body = DeleteFileResponse, description = "Soft-deletes the file_upload row and unlinks the on-disk file. Requires the write permission of the file's directory")),
     security(("bearer" = [])),
     tag = "asset"
 )]
@@ -902,6 +961,10 @@ pub async fn delete_file(
             return Err(LocalError::invalid_input("id or uuid required").into());
         }
     };
+
+    // Before the deleted check, so a caller without the permission learns
+    // nothing about the file's state.
+    require_directory_access(&state, &row.relative_path, Access::Write).await?;
 
     if row.deleted_at.is_some() {
         return Err(LocalError::invalid_input(format!(
@@ -933,7 +996,12 @@ pub async fn delete_file(
         }
     };
 
-    info!(id = file_id, file_removed, "File soft-deleted");
+    info!(
+        id = file_id,
+        user_id = RequestContext::user_id(),
+        file_removed,
+        "File soft-deleted"
+    );
 
     Ok(Json(DeleteFileResponse {
         success: true,
@@ -1051,6 +1119,102 @@ mod tests {
             .max_by_key(|p| p.len())
             .copied();
         assert_eq!(best, Some("current/patron"));
+    }
+
+    // --- directory_perm / distinct_perms (which permission guards a path) ---
+
+    fn guarded_dir(path: &str, read: &str, write: &str) -> asset_directory::Model {
+        asset_directory::Model {
+            read_perm: read.to_string(),
+            write_perm: write.to_string(),
+            ..dir_row(path, None, None)
+        }
+    }
+
+    fn guarded_registry() -> Vec<asset_directory::Model> {
+        vec![
+            guarded_dir("current", "c.read", "c.write"),
+            guarded_dir("current/patron", "p.read", "p.write"),
+        ]
+    }
+
+    #[test]
+    fn directory_perm_picks_access_mode() {
+        let dirs = guarded_registry();
+        assert_eq!(
+            directory_perm(&dirs, "current/photos/a.jpg", Access::Read),
+            Some("c.read")
+        );
+        assert_eq!(
+            directory_perm(&dirs, "current/photos/a.jpg", Access::Write),
+            Some("c.write")
+        );
+    }
+
+    #[test]
+    fn directory_perm_longest_prefix_wins() {
+        let dirs = guarded_registry();
+        assert_eq!(
+            directory_perm(&dirs, "current/patron/photos/a.jpg", Access::Write),
+            Some("p.write")
+        );
+        // Segment boundary: `current/patronage` is guarded by `current`.
+        assert_eq!(
+            directory_perm(&dirs, "current/patronage/a.jpg", Access::Write),
+            Some("c.write")
+        );
+    }
+
+    #[test]
+    fn directory_perm_unregistered_path_is_unguarded() {
+        let dirs = guarded_registry();
+        assert_eq!(directory_perm(&dirs, "other/a.jpg", Access::Read), None);
+    }
+
+    #[test]
+    fn distinct_perms_dedups_and_skips_unguarded() {
+        let dirs = guarded_registry();
+        let paths = [
+            "current/patron/b.jpg",
+            "current/a.jpg",
+            "other/x.txt",
+            "current/c.jpg",
+            "current/patron/d.jpg",
+        ];
+        assert_eq!(
+            distinct_perms(&dirs, paths, Access::Read),
+            vec!["c.read", "p.read"]
+        );
+        assert!(distinct_perms(&dirs, ["other/x.txt"], Access::Read).is_empty());
+    }
+
+    // --- cache_control ---
+
+    #[test]
+    fn served_files_are_never_publicly_cacheable() {
+        for content_type in [
+            "image/jpeg",
+            "image/png",
+            "application/pdf",
+            "text/plain",
+            "video/mp4",
+            "application/octet-stream",
+        ] {
+            assert!(
+                !cache_control(content_type).contains("public"),
+                "{content_type} must not be cacheable by shared caches"
+            );
+        }
+        assert_eq!(cache_control("image/png"), "private, max-age=86400");
+        assert_eq!(cache_control("text/plain"), "no-cache");
+    }
+
+    #[test]
+    fn only_images_and_pdfs_are_inline() {
+        assert!(is_inline_type("image/webp"));
+        assert!(is_inline_type("application/pdf"));
+        assert!(!is_inline_type("text/plain"));
+        assert!(!is_inline_type("video/mp4"));
     }
 
     // --- clean_relative_path (shared by signing and retrieval) ---
