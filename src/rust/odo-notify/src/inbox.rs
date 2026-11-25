@@ -6,7 +6,7 @@ use odo_client::error::{ApiResult, LocalError};
 use odo_entity::notification::{delivery, event, user_state};
 use sea_orm::prelude::*;
 use sea_orm::sea_query::Expr;
-use sea_orm::{Condition, QueryOrder, QuerySelect, Set};
+use sea_orm::{Condition, QueryOrder, QuerySelect, QueryTrait, Set};
 use serde::{Deserialize, Serialize};
 use std::cmp;
 use std::sync::Arc;
@@ -50,10 +50,67 @@ pub struct ListRequest {
     limit: u64,
     #[serde(default)]
     offset: u64,
+    /// Only notifications enqueued with this `source_service` (an app's own
+    /// inbox), in the list and both counts. Omit for every app's.
+    #[serde(default)]
+    source_service: Option<String>,
 }
 
 fn default_limit() -> u64 {
     DEFAULT_LIMIT
+}
+
+/// Optional body of `mark-all-read` and `dismiss-all`; the endpoints also
+/// accept no body at all.
+#[derive(Deserialize, ToSchema)]
+pub struct InboxScopeRequest {
+    /// Act only on notifications enqueued with this `source_service`, so one
+    /// app's "mark all read" leaves other apps' notifications alone. Omit to
+    /// act on every app's (the user-wide watermark).
+    #[serde(default)]
+    source_service: Option<String>,
+}
+
+/// A requested `source_service` scope: None means every app's. A blank
+/// value is refused rather than read as "unscoped", which would quietly
+/// act on every app's notifications.
+fn source_scope(raw: Option<&str>) -> Result<Option<&str>, LocalError> {
+    match raw.map(str::trim) {
+        None => Ok(None),
+        Some("") => Err(LocalError::invalid_input("source_service may not be blank")),
+        Some(s) => Ok(Some(s)),
+    }
+}
+
+/// Deliveries whose event was enqueued by `service`.
+fn from_service(service: &str) -> sea_orm::sea_query::SimpleExpr {
+    delivery::Column::EventId.in_subquery(
+        event::Entity::find()
+            .select_only()
+            .column(event::Column::Id)
+            .filter(event::Column::SourceService.eq(service))
+            .into_query(),
+    )
+}
+
+/// The user's visible in-app deliveries: not dismissed singly, newer than
+/// the user-wide dismiss watermark, and from `service` when scoped.
+fn inbox_condition(
+    user_id: i32,
+    dismiss_watermark: Option<&DateTimeWithTimeZone>,
+    service: Option<&str>,
+) -> Condition {
+    let mut condition = Condition::all()
+        .add(delivery::Column::Channel.eq("in_app"))
+        .add(delivery::Column::RecipientUser.eq(user_id))
+        .add(delivery::Column::DismissedAt.is_null());
+    if let Some(dw) = dismiss_watermark {
+        condition = condition.add(delivery::Column::CreatedAt.gt(*dw));
+    }
+    if let Some(service) = service {
+        condition = condition.add(from_service(service));
+    }
+    condition
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -77,20 +134,16 @@ pub async fn list(
 
     let limit = cmp::min(params.limit, MAX_LIMIT);
     let offset = params.offset;
+    let service = source_scope(params.source_service.as_deref())?;
 
     let (read_watermark, dismiss_watermark) = get_user_watermarks(&state.db, user_id).await?;
 
-    let mut condition = Condition::all()
-        .add(delivery::Column::Channel.eq("in_app"))
-        .add(delivery::Column::RecipientUser.eq(user_id))
-        .add(delivery::Column::DismissedAt.is_null());
-
-    if let Some(ref dw) = dismiss_watermark {
-        condition = condition.add(delivery::Column::CreatedAt.gt(*dw));
-    }
-
     let deliveries = delivery::Entity::find()
-        .filter(condition.clone())
+        .filter(inbox_condition(
+            user_id,
+            dismiss_watermark.as_ref(),
+            service,
+        ))
         .order_by_desc(delivery::Column::CreatedAt)
         .order_by_desc(delivery::Column::Id)
         .offset(offset)
@@ -137,12 +190,13 @@ pub async fn list(
         })
         .collect();
 
-    let total = count_visible(&state.db, user_id, dismiss_watermark.as_ref()).await?;
+    let total = count_visible(&state.db, user_id, dismiss_watermark.as_ref(), service).await?;
     let unread_count = count_unread(
         &state.db,
         user_id,
         dismiss_watermark.as_ref(),
         read_watermark.as_ref(),
+        service,
     )
     .await?;
 
@@ -185,14 +239,31 @@ pub async fn mark_read(
 #[utoipa::path(
     post,
     path = "/api/v1/odo/notify/inbox/mark-all-read",
-    responses((status = 200, body = SuccessResponse, description = "All notifications marked as read")),
+    request_body = Option<InboxScopeRequest>,
+    responses((status = 200, body = SuccessResponse, description = "All notifications marked as read: every app's, or with `source_service` only that app's")),
     security(("bearer" = [])),
     tag = "inbox"
 )]
-pub async fn mark_all_read(State(state): State<Arc<AppState>>) -> ApiResult<Json<SuccessResponse>> {
+pub async fn mark_all_read(
+    State(state): State<Arc<AppState>>,
+    body: Option<Json<InboxScopeRequest>>,
+) -> ApiResult<Json<SuccessResponse>> {
     let user_id = RequestContext::user_id().ok_or(LocalError::unauthenticated())? as i32;
+    let scope = body.and_then(|Json(b)| b.source_service);
 
-    upsert_watermark(&state.db, user_id, Watermark::Read).await?;
+    match source_scope(scope.as_deref())? {
+        None => upsert_watermark(&state.db, user_id, Watermark::Read).await?,
+        // Scoped: stamp the app's unread rows instead of moving the
+        // user-wide watermark, which would mark every app's as read.
+        Some(service) => {
+            delivery::Entity::update_many()
+                .col_expr(delivery::Column::ReadAt, Expr::value(Utc::now()))
+                .filter(inbox_condition(user_id, None, Some(service)))
+                .filter(delivery::Column::ReadAt.is_null())
+                .exec(&state.db)
+                .await?;
+        }
+    }
 
     Ok(Json(SuccessResponse { success: true }))
 }
@@ -229,14 +300,29 @@ pub async fn dismiss(
 #[utoipa::path(
     post,
     path = "/api/v1/odo/notify/inbox/dismiss-all",
-    responses((status = 200, body = SuccessResponse, description = "All notifications dismissed")),
+    request_body = Option<InboxScopeRequest>,
+    responses((status = 200, body = SuccessResponse, description = "All notifications dismissed: every app's, or with `source_service` only that app's")),
     security(("bearer" = [])),
     tag = "inbox"
 )]
-pub async fn dismiss_all(State(state): State<Arc<AppState>>) -> ApiResult<Json<SuccessResponse>> {
+pub async fn dismiss_all(
+    State(state): State<Arc<AppState>>,
+    body: Option<Json<InboxScopeRequest>>,
+) -> ApiResult<Json<SuccessResponse>> {
     let user_id = RequestContext::user_id().ok_or(LocalError::unauthenticated())? as i32;
+    let scope = body.and_then(|Json(b)| b.source_service);
 
-    upsert_watermark(&state.db, user_id, Watermark::Dismiss).await?;
+    match source_scope(scope.as_deref())? {
+        None => upsert_watermark(&state.db, user_id, Watermark::Dismiss).await?,
+        // Scoped: dismiss the app's rows one by one (see mark_all_read).
+        Some(service) => {
+            delivery::Entity::update_many()
+                .col_expr(delivery::Column::DismissedAt, Expr::value(Utc::now()))
+                .filter(inbox_condition(user_id, None, Some(service)))
+                .exec(&state.db)
+                .await?;
+        }
+    }
 
     Ok(Json(SuccessResponse { success: true }))
 }
@@ -293,16 +379,9 @@ async fn count_visible(
     db: &DatabaseConnection,
     user_id: i32,
     dismiss_watermark: Option<&DateTimeWithTimeZone>,
+    service: Option<&str>,
 ) -> ApiResult<i64> {
-    let mut condition = Condition::all()
-        .add(delivery::Column::Channel.eq("in_app"))
-        .add(delivery::Column::RecipientUser.eq(user_id))
-        .add(delivery::Column::DismissedAt.is_null());
-
-    if let Some(dw) = dismiss_watermark {
-        condition = condition.add(delivery::Column::CreatedAt.gt(*dw));
-    }
-
+    let condition = inbox_condition(user_id, dismiss_watermark, service);
     let count = delivery::Entity::find().filter(condition).count(db).await?;
 
     Ok(count as i64)
@@ -313,16 +392,10 @@ async fn count_unread(
     user_id: i32,
     dismiss_watermark: Option<&DateTimeWithTimeZone>,
     read_watermark: Option<&DateTimeWithTimeZone>,
+    service: Option<&str>,
 ) -> ApiResult<i64> {
-    let mut condition = Condition::all()
-        .add(delivery::Column::Channel.eq("in_app"))
-        .add(delivery::Column::RecipientUser.eq(user_id))
-        .add(delivery::Column::DismissedAt.is_null())
+    let mut condition = inbox_condition(user_id, dismiss_watermark, service)
         .add(delivery::Column::ReadAt.is_null());
-
-    if let Some(dw) = dismiss_watermark {
-        condition = condition.add(delivery::Column::CreatedAt.gt(*dw));
-    }
 
     if let Some(rw) = read_watermark {
         condition = condition.add(delivery::Column::CreatedAt.gt(*rw));
@@ -331,4 +404,43 @@ async fn count_unread(
     let count = delivery::Entity::find().filter(condition).count(db).await?;
 
     Ok(count as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::DbBackend;
+
+    fn inbox_sql(service: Option<&str>) -> String {
+        delivery::Entity::find()
+            .filter(inbox_condition(7, None, service))
+            .build(DbBackend::Postgres)
+            .to_string()
+    }
+
+    #[test]
+    fn unscoped_inbox_has_no_service_filter() {
+        let sql = inbox_sql(None);
+        assert!(sql.contains(r#""recipient_user" = 7"#), "{sql}");
+        assert!(!sql.contains("source_service"), "{sql}");
+    }
+
+    #[test]
+    fn scoped_inbox_filters_by_the_event_source_service() {
+        let sql = inbox_sql(Some("ideal"));
+        assert!(sql.contains(r#""recipient_user" = 7"#), "{sql}");
+        assert!(
+            sql.contains(r#""event_id" IN (SELECT "event"."id" FROM "notification"."event""#),
+            "{sql}"
+        );
+        assert!(sql.contains(r#""source_service" = 'ideal'"#), "{sql}");
+    }
+
+    #[test]
+    fn source_scope_trims_and_refuses_blank() {
+        assert_eq!(source_scope(None).unwrap(), None);
+        assert_eq!(source_scope(Some(" ideal ")).unwrap(), Some("ideal"));
+        assert!(source_scope(Some("")).is_err());
+        assert!(source_scope(Some("   ")).is_err());
+    }
 }

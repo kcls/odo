@@ -740,6 +740,18 @@ export interface components {
             event_id: number;
             is_duplicate: boolean;
         };
+        /**
+         * @description Optional body of `mark-all-read` and `dismiss-all`; the endpoints also
+         *     accept no body at all.
+         */
+        InboxScopeRequest: {
+            /**
+             * @description Act only on notifications enqueued with this `source_service`, so one
+             *     app's "mark all read" leaves other apps' notifications alone. Omit to
+             *     act on every app's (the user-wide watermark).
+             */
+            source_service?: string | null;
+        };
         ListDeliveriesRequest: components["schemas"]["Page"] & components["schemas"]["Sort"] & {
             /** @description email or in_app. */
             channel?: string | null;
@@ -783,6 +795,11 @@ export interface components {
             limit?: number;
             /** Format: int64 */
             offset?: number;
+            /**
+             * @description Only notifications enqueued with this `source_service` (an app's own
+             *     inbox), in the list and both counts. Omit for every app's.
+             */
+            source_service?: string | null;
         };
         ListResponse: {
             notifications: components["schemas"]["NotificationItem"][];
@@ -1458,9 +1475,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["InboxScopeRequest"];
+            };
+        };
         responses: {
-            /** @description All notifications dismissed */
+            /** @description All notifications dismissed: every app's, or with `source_service` only that app's */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1502,9 +1523,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["InboxScopeRequest"];
+            };
+        };
         responses: {
-            /** @description All notifications marked as read */
+            /** @description All notifications marked as read: every app's, or with `source_service` only that app's */
             200: {
                 headers: {
                     [name: string]: unknown;

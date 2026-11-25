@@ -540,9 +540,25 @@
           "inbox"
         ],
         "operationId": "dismiss_all",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InboxScopeRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "All notifications dismissed",
+            "description": "All notifications dismissed: every app's, or with `source_service` only that app's",
             "content": {
               "application/json": {
                 "schema": {
@@ -600,9 +616,25 @@
           "inbox"
         ],
         "operationId": "mark_all_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InboxScopeRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "All notifications marked as read",
+            "description": "All notifications marked as read: every app's, or with `source_service` only that app's",
             "content": {
               "application/json": {
                 "schema": {
@@ -1778,6 +1810,19 @@
           }
         }
       },
+      "InboxScopeRequest": {
+        "type": "object",
+        "description": "Optional body of `mark-all-read` and `dismiss-all`; the endpoints also\naccept no body at all.",
+        "properties": {
+          "source_service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Act only on notifications enqueued with this `source_service`, so one\napp's \"mark all read\" leaves other apps' notifications alone. Omit to\nact on every app's (the user-wide watermark)."
+          }
+        }
+      },
       "ListDeliveriesRequest": {
         "allOf": [
           {
@@ -1936,6 +1981,13 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "source_service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only notifications enqueued with this `source_service` (an app's own\ninbox), in the list and both counts. Omit for every app's."
           }
         }
       },
