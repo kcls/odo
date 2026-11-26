@@ -13,6 +13,11 @@ SELECT plan(19);
 -- Test Branch North-A (9010) and Test Branch North-B (9011)
 \i seed/org_unit_data.sql
 
+-- Start from no default roles: an app's manifest may have registered
+-- some, and every default role adds a SAML-managed grant at each working
+-- location, which these tests count. Rolled back with the rest.
+DELETE FROM authz.saml_default_role;
+
 INSERT INTO auth.usr (id, auth_method, username, email) VALUES
     (8100, 'saml', 'saml.default1', 'saml.default1@localhost'),
     (8101, 'saml', 'saml.default2', 'saml.default2@localhost');
