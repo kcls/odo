@@ -107,14 +107,21 @@ async fn search_multi_word() {
     let resp = c
         .post(format!("{}/api/v1/odo/auth/user/search", auth_base()))
         .headers(auth_header(&token))
-        .json(&json!({"keywords": "e2e staff"}))
+        // Every match, not the first page: apps' fixtures may add their own
+        // "E2E ... Staff" users, which can sort ahead of odo's.
+        .json(&json!({"keywords": "e2e staff", "limit": 1000}))
         .send()
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
     let data: Vec<serde_json::Value> = resp.json().await.unwrap();
-    assert!(!data.is_empty());
-    assert_eq!(data[0]["display_name"].as_str(), Some("E2E Staff"));
+    let names: Vec<&str> = data
+        .iter()
+        .filter_map(|u| u["display_name"].as_str())
+        .collect();
+    // Every term must match: "E2E OdoAdmin" matches "e2e" alone.
+    assert!(names.contains(&"E2E Staff"), "{names:?}");
+    assert!(!names.contains(&"E2E OdoAdmin"), "{names:?}");
 }
 
 #[tokio::test]
