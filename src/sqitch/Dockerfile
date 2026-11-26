@@ -10,6 +10,7 @@
 #
 # Extra arguments go to `sqitch deploy`, e.g. odo's deploy-time variables:
 #   --set root_code=KCLS --set root_label=KCLS --set root_uuid=<uuid>
+#   --set root_timezone=America/Los_Angeles
 
 FROM debian:bookworm-slim
 
