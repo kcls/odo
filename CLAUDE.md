@@ -26,7 +26,9 @@ templates, or fixtures.
 - `src/sqitch/core/` — sqitch project `odo`: 001 baseline (squashed
   schema) + 002 seed (permissions, platform roles, unit types, machine
   accounts, and the root org unit — whose code/label/uuid are deploy-time
-  variables defaulting to the demo values).
+  variables defaulting to the demo values); 016 gives the root its time
+  zone (`root_timezone`, default America/Los_Angeles), which apps read as
+  the organisation's.
 - `src/sqitch/demo-data/` — sqitch project `odo-demo`: the sample org tree
   below the root and sample notification email groups whose members are
   undeliverable `example.org` addresses (pinned `5eed0000-…` uuids:

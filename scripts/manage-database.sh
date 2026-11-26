@@ -258,13 +258,14 @@ sqitch_revert() {
 # Demo commands
 #
 # TODO (root_code): odo's schema project parameterizes the root org unit
-# (root_code / root_label / root_uuid), and nothing here passes those
-# values -- so every deploy from this script produces the demo root. That
-# is right for a public checkout and wrong for an installation, which
-# today has to run sqitch by hand or set the variables in sqitch.conf
-# under [core "variables"] (which `sqitch verify` also reads, unlike -s on
-# the command line). Decide whether this script should read them from the
-# environment, from a file, or not at all.
+# (root_code / root_label / root_uuid / root_timezone), and nothing here
+# passes those values -- so every deploy from this script produces the
+# demo root. That is right for a public checkout and wrong for an
+# installation, which today has to run sqitch by hand or set the
+# variables in sqitch.conf under [core "variables"] (which `sqitch
+# verify` also reads, unlike -s on the command line). Decide whether this
+# script should read them from the environment, from a file, or not at
+# all.
 sqitch_deploy_demo() {
     local target="${2:-HEAD}"
     echo -e "\n${YELLOW}Deploying the demo data${NC}"

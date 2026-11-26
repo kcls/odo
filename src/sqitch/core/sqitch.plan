@@ -17,3 +17,4 @@
 013_registration_read_perms [005_registration_org_units] 2026-11-03T12:00:00Z Bill Erickson <bserickson@kcls.org> # odo-registration may read what it registers, so odo-register can plan a run
 014_odo_viewer_notify_admin [011_odo_manager_role] 2026-11-10T12:00:00Z Bill Erickson <bserickson@kcls.org> # Split odo-manager into odo-viewer (read-only) and odo-notify-admin
 015_saml_default_roles [001_odo_baseline] 2026-11-25T19:38:47Z Bill Erickson <berickxx@gmail.com> # Default roles for every SAML sign-in, alongside attribute mappings
+016_root_timezone [002_odo_seed] 2026-11-26T14:45:57Z Bill Erickson <berickxx@gmail.com> # Give the root org unit the organisation's time zone
