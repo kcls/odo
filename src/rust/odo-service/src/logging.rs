@@ -240,7 +240,7 @@ impl Visit for FieldCollector {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io;
     use std::sync::{Arc, Mutex};
@@ -259,7 +259,7 @@ mod tests {
         }
     }
 
-    fn capture_lines(format: K8sJson, f: impl FnOnce()) -> Vec<Value> {
+    pub(crate) fn capture_lines(format: K8sJson, f: impl FnOnce()) -> Vec<Value> {
         let capture = Capture::default();
         let sink = capture.clone();
         let subscriber = tracing_subscriber::fmt()
@@ -276,7 +276,7 @@ mod tests {
             .collect()
     }
 
-    fn k8s_format() -> K8sJson {
+    pub(crate) fn k8s_format() -> K8sJson {
         K8sJson::with_fields(vec![
             ("pod", "odo-notify-7c9d".into()),
             ("namespace", "odo-pub".into()),
