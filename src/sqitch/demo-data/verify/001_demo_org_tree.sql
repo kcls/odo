@@ -10,8 +10,9 @@ BEGIN
      WHERE uuid::text LIKE '5eed0000-0000-4000-a000-0000000002%'
        AND parent IS NOT NULL
        AND deleted_at IS NULL;
-    IF n <> 7 THEN
-        RAISE EXCEPTION 'expected 7 demo units below the root, found %', n;
+    -- At least: later changes (003) add their own units in this range.
+    IF n < 7 THEN
+        RAISE EXCEPTION 'expected at least 7 demo units below the root, found %', n;
     END IF;
 
     -- Every non-root unit type is exercised: that is what this tree is

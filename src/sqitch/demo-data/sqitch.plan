@@ -4,3 +4,4 @@
 
 001_demo_org_tree [odo:002_odo_seed] 2026-09-17T00:00:00Z Bill Erickson <bserickson@kcls.org> # Sample org tree below the seeded root, for demos and the e2e suites
 002_demo_email_groups [001_demo_org_tree] 2026-10-07T00:00:00Z Bill Erickson <bserickson@kcls.org> # Sample notification email groups with non-deliverable members, for demo alert routing
+003_demo_unit_kinds [001_demo_org_tree odo:017_unit_type_presence_operator] 2026-12-15T15:34:50Z Bill Erickson <berickxx@gmail.com> # Demo units of each kind the unit types describe: a division with administrative, mobile and online units, and a partner site
