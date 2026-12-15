@@ -63,13 +63,13 @@ async fn unit_type_crud_lifecycle() {
         &c,
         &token,
         "/unit-type/create",
-        json!({"label": label, "can_have_staff": true}),
+        json!({"label": label, "presence": "mobile"}),
     )
     .await;
     assert_eq!(resp.status(), 200);
     let unit_type: serde_json::Value = resp.json().await.unwrap();
     let type_id = unit_type["id"].as_i64().unwrap();
-    assert_eq!(unit_type["can_have_staff"], true);
+    assert_eq!(unit_type["presence"], "mobile");
     assert_eq!(unit_type["unit_count"], 0);
 
     // Duplicate label -> 409
@@ -84,13 +84,13 @@ async fn unit_type_crud_lifecycle() {
         &c,
         &token,
         "/unit-type/update",
-        json!({"id": type_id, "label": renamed, "can_have_patrons": true}),
+        json!({"id": type_id, "label": renamed, "operator": "partner"}),
     )
     .await;
     assert_eq!(resp.status(), 200);
     let updated: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(updated["label"], renamed.as_str());
-    assert_eq!(updated["can_have_patrons"], true);
+    assert_eq!(updated["operator"], "partner");
 
     // Re-read from the list to confirm the edit persisted (not just echoed
     // back in the update response).
@@ -104,13 +104,72 @@ async fn unit_type_crud_lifecycle() {
         .find(|t| t["id"].as_i64() == Some(type_id))
         .expect("updated unit type missing from list");
     assert_eq!(persisted["label"], renamed.as_str());
-    assert_eq!(persisted["can_have_patrons"], true);
+    assert_eq!(persisted["operator"], "partner");
+    assert_eq!(persisted["presence"], "mobile");
 
     // Delete (soft); delete again -> 404
     let resp = post_json(&c, &token, "/unit-type/delete", json!({"id": type_id})).await;
     assert_eq!(resp.status(), 200);
     let resp = post_json(&c, &token, "/unit-type/delete", json!({"id": type_id})).await;
     assert_eq!(resp.status(), 404);
+}
+
+/// Presence and operator default to a library-run building, an update
+/// changes only what it names, and a value outside the vocabulary is
+/// refused.
+#[tokio::test]
+async fn unit_type_presence_and_operator() {
+    let c = client();
+    let token = odo_admin_token(&c).await;
+
+    let resp = post_json(
+        &c,
+        &token,
+        "/unit-type/create",
+        json!({"label": unique("plain")}),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let plain: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(
+        (&plain["presence"], &plain["operator"]),
+        (&json!("building"), &json!("library"))
+    );
+    let type_id = plain["id"].as_i64().unwrap();
+
+    let resp = post_json(
+        &c,
+        &token,
+        "/unit-type/update",
+        json!({"id": type_id, "presence": "grouping"}),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let updated: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(
+        (&updated["presence"], &updated["operator"]),
+        (&json!("grouping"), &json!("library"))
+    );
+
+    let resp = post_json(
+        &c,
+        &token,
+        "/unit-type/create",
+        json!({"label": unique("bad"), "presence": "virtual"}),
+    )
+    .await;
+    assert_eq!(resp.status(), 422);
+    let resp = post_json(
+        &c,
+        &token,
+        "/unit-type/update",
+        json!({"id": type_id, "operator": "vendor"}),
+    )
+    .await;
+    assert_eq!(resp.status(), 422);
+
+    let resp = post_json(&c, &token, "/unit-type/delete", json!({"id": type_id})).await;
+    assert_eq!(resp.status(), 200);
 }
 
 #[tokio::test]

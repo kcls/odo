@@ -1270,20 +1270,19 @@
           "label"
         ],
         "properties": {
-          "can_have_patrons": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "can_have_staff": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "label": {
             "type": "string"
+          },
+          "operator": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Operator",
+                "description": "Absent means library."
+              }
+            ]
           },
           "parent": {
             "type": [
@@ -1291,6 +1290,17 @@
               "null"
             ],
             "format": "int32"
+          },
+          "presence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Presence",
+                "description": "Absent means building."
+              }
+            ]
           }
         }
       },
@@ -1434,6 +1444,14 @@
             "format": "int32"
           }
         }
+      },
+      "Operator": {
+        "type": "string",
+        "description": "Who runs the service. Not who owns the building.",
+        "enum": [
+          "library",
+          "partner"
+        ]
       },
       "OrgAdminSuccessResponse": {
         "type": "object",
@@ -1623,16 +1641,10 @@
         "required": [
           "id",
           "label",
-          "can_have_staff",
-          "can_have_patrons"
+          "presence",
+          "operator"
         ],
         "properties": {
-          "can_have_patrons": {
-            "type": "boolean"
-          },
-          "can_have_staff": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer",
             "format": "int32"
@@ -1640,12 +1652,18 @@
           "label": {
             "type": "string"
           },
+          "operator": {
+            "$ref": "#/components/schemas/Operator"
+          },
           "parent": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32"
+          },
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
           }
         }
       },
@@ -1670,6 +1688,17 @@
             "minimum": 0
           }
         }
+      },
+      "Presence": {
+        "type": "string",
+        "description": "How a unit of the type exists.",
+        "enum": [
+          "building",
+          "device",
+          "mobile",
+          "online",
+          "grouping"
+        ]
       },
       "Sort": {
         "type": "object",
@@ -1796,23 +1825,20 @@
         "required": [
           "id",
           "label",
-          "can_have_staff",
-          "can_have_patrons",
+          "presence",
+          "operator",
           "unit_count"
         ],
         "properties": {
-          "can_have_patrons": {
-            "type": "boolean"
-          },
-          "can_have_staff": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer",
             "format": "int32"
           },
           "label": {
             "type": "string"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/Operator"
           },
           "parent": {
             "type": [
@@ -1826,6 +1852,9 @@
               "string",
               "null"
             ]
+          },
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
           },
           "unit_count": {
             "type": "integer",
@@ -2007,18 +2036,6 @@
           "id"
         ],
         "properties": {
-          "can_have_patrons": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "can_have_staff": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "clear_parent": {
             "type": "boolean",
             "description": "Remove the parent type. Not allowed together with `parent`."
@@ -2033,6 +2050,16 @@
               "null"
             ]
           },
+          "operator": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Operator"
+              }
+            ]
+          },
           "parent": {
             "type": [
               "integer",
@@ -2040,6 +2067,16 @@
             ],
             "format": "int32",
             "description": "A null or absent parent leaves it unchanged; see `clear_parent`."
+          },
+          "presence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Presence"
+              }
+            ]
           }
         }
       }

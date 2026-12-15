@@ -5,12 +5,34 @@ import { getApiBaseUrl } from '../utils/api-config';
 import { ensureTokenFresh } from '../utils/token-refresh';
 import { authApi } from './auth';
 
+/** How a unit of the type exists. */
+export type OrgUnitPresence = 'building' | 'device' | 'mobile' | 'online' | 'grouping';
+
+/** Who runs the service (not who owns the building). */
+export type OrgUnitOperator = 'library' | 'partner';
+
 export interface OrgUnitType {
     id: number;
     label: string;
     parent: number | null;
-    can_have_staff?: boolean;
-    can_have_patrons?: boolean;
+    /** Absent from an odo older than these fields. */
+    presence?: OrgUnitPresence;
+    operator?: OrgUnitOperator;
+}
+
+/**
+ * A building, mobile or online service the library runs: where staff work
+ * and incidents happen. Decide by this, never by a type's label, which
+ * each installation names as it likes. False when odo predates presence
+ * and operator.
+ */
+export function isLibraryServicePoint(type: OrgUnitType): boolean {
+  return (
+    (type.presence === 'building' ||
+      type.presence === 'mobile' ||
+      type.presence === 'online') &&
+    type.operator === 'library'
+  );
 }
 
 export interface OrgUnit {

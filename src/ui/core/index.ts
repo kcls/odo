@@ -17,10 +17,12 @@ export type {
   SessionInfo
 } from './api/auth';
 
-export { orgUnitApi, OrgUnitApi } from './api/org-units';
+export { orgUnitApi, OrgUnitApi, isLibraryServicePoint } from './api/org-units';
 export type {
   OrgUnit,
   OrgUnitType,
+  OrgUnitPresence,
+  OrgUnitOperator,
   OrgUnitTreeResponse,
   OrgUnitDetail,
   OrgUnitOperatingHours

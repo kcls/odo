@@ -11,7 +11,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable, type Column } from "@/components/data-table/data-table"
 import { DisabledReason } from "@/components/disabled-reason"
 import { PageHeader } from "@/components/page-header"
-import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { useReportError } from "@/hooks/use-report-error"
 import { loadNamespaces } from "@/i18n"
@@ -48,17 +47,8 @@ export function Component() {
   const columns: Column<UnitType>[] = [
     { id: "label", header: t("columns.label"), cell: (u) => <span className="font-medium">{u.label}</span> },
     { id: "parent", header: t("columns.parent"), cell: (u) => u.parent_label ?? t("common:none") },
-    {
-      id: "contains",
-      header: t("columns.contains"),
-      cell: (u) => (
-        <div className="flex flex-wrap gap-1">
-          {u.can_have_staff && <StatusBadge tone="info">{t("staff")}</StatusBadge>}
-          {u.can_have_patrons && <StatusBadge tone="info">{t("patrons")}</StatusBadge>}
-          {!u.can_have_staff && !u.can_have_patrons && t("common:none")}
-        </div>
-      ),
-    },
+    { id: "presence", header: t("columns.presence"), cell: (u) => t(`presence.${u.presence}`) },
+    { id: "operator", header: t("columns.operator"), cell: (u) => t(`operator.${u.operator}`) },
     { id: "units", header: t("columns.units"), className: "w-24 tabular-nums", cell: (u) => u.unit_count },
   ]
   if (canWrite) {

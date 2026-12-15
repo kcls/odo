@@ -7,6 +7,8 @@ import type { components } from "./types/odo-org"
 type S = components["schemas"]
 
 export type UnitType = S["UnitTypeRow"]
+export type UnitPresence = S["Presence"]
+export type UnitOperator = S["Operator"]
 export type OrgUnitNode = S["OrgUnitResponse"]
 export type UnitRow = S["UnitRow"]
 export type OrgAddress = S["AddressRow"]

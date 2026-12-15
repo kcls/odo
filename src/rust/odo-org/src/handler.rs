@@ -11,6 +11,7 @@ use std::sync::Arc;
 use utoipa::ToSchema;
 
 use crate::AppState;
+use crate::attributes::{Operator, Presence};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AddressResponse {
@@ -98,8 +99,22 @@ pub struct OrgUnitType {
     pub id: i32,
     pub label: String,
     pub parent: Option<i32>,
-    pub can_have_staff: bool,
-    pub can_have_patrons: bool,
+    pub presence: Presence,
+    pub operator: Operator,
+}
+
+impl TryFrom<unit_type::Model> for OrgUnitType {
+    type Error = LocalError;
+
+    fn try_from(t: unit_type::Model) -> Result<Self, LocalError> {
+        Ok(Self {
+            presence: Presence::from_db(&t.presence)?,
+            operator: Operator::from_db(&t.operator)?,
+            id: t.id,
+            label: t.label,
+            parent: t.parent,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -223,13 +238,7 @@ pub async fn org_unit_detail(
                 label: u.label,
                 parent: u.parent,
                 timezone: u.timezone,
-                unit_type: OrgUnitType {
-                    id: ut.id,
-                    label: ut.label,
-                    parent: ut.parent,
-                    can_have_staff: ut.can_have_staff,
-                    can_have_patrons: ut.can_have_patrons,
-                },
+                unit_type: OrgUnitType::try_from(ut)?,
                 deleted_at: u.deleted_at.map(|d| d.to_rfc3339()),
                 children: None,
             }
@@ -588,13 +597,7 @@ async fn load_org_tree(
                 label: u.label,
                 parent: u.parent,
                 timezone: u.timezone,
-                unit_type: OrgUnitType {
-                    id: ut.id,
-                    label: ut.label,
-                    parent: ut.parent,
-                    can_have_staff: ut.can_have_staff,
-                    can_have_patrons: ut.can_have_patrons,
-                },
+                unit_type: OrgUnitType::try_from(ut)?,
                 children: Vec::new(),
             },
         );
@@ -666,8 +669,8 @@ mod tests {
             id: 1,
             label: "Branch".to_string(),
             parent: None,
-            can_have_staff: true,
-            can_have_patrons: true,
+            presence: Presence::Building,
+            operator: Operator::Library,
         }
     }
 

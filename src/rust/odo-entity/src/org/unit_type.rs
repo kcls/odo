@@ -12,10 +12,12 @@ pub struct Model {
     pub label: String,
     pub parent: Option<i32>,
     pub deleted_at: Option<DateTimeWithTimeZone>,
-    pub can_have_staff: bool,
-    pub can_have_patrons: bool,
     #[sea_orm(unique)]
     pub uuid: Uuid,
+    #[sea_orm(column_type = "Text")]
+    pub presence: String,
+    #[sea_orm(column_type = "Text")]
+    pub operator: String,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

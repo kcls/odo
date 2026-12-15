@@ -42,7 +42,7 @@
     },
     "orgUnitTypes": {
       "label": "Org unit types",
-      "description": "Manage the categories of org units (system, region, branch, …) and what each may contain."
+      "description": "Manage the kinds of org unit: how each exists and who runs it."
     }
   },
   "user": {

@@ -18,3 +18,4 @@
 014_odo_viewer_notify_admin [011_odo_manager_role] 2026-11-10T12:00:00Z Bill Erickson <bserickson@kcls.org> # Split odo-manager into odo-viewer (read-only) and odo-notify-admin
 015_saml_default_roles [001_odo_baseline] 2026-11-25T19:38:47Z Bill Erickson <berickxx@gmail.com> # Default roles for every SAML sign-in, alongside attribute mappings
 016_root_timezone [002_odo_seed] 2026-11-26T14:45:57Z Bill Erickson <berickxx@gmail.com> # Give the root org unit the organisation's time zone
+017_unit_type_presence_operator [002_odo_seed] 2026-12-15T15:30:54Z Bill Erickson <berickxx@gmail.com> # Say how each org unit type exists and who runs it, in place of can_have_staff and can_have_patrons, and seed five more types

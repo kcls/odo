@@ -64,7 +64,7 @@
 //! declarative app-manifest registration endpoint; the manifest format is
 //! already shaped for that future API.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -110,9 +110,29 @@ struct OrgUnitTypeSpec {
     #[serde(default)]
     parent: Option<String>,
     #[serde(default)]
-    can_have_staff: Option<bool>,
+    presence: Option<Presence>,
     #[serde(default)]
-    can_have_patrons: Option<bool>,
+    operator: Option<Operator>,
+}
+
+/// How a unit of the type exists. Mirrors odo-org's values, so a manifest
+/// with a typo fails when it is read, before a plan or an apply.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Presence {
+    Building,
+    Device,
+    Mobile,
+    Online,
+    Grouping,
+}
+
+/// Who runs the service, as odo-org has it.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Operator {
+    Library,
+    Partner,
 }
 
 /// An org unit, parented by code and typed by label.
@@ -926,8 +946,8 @@ impl<'a> Run<'a> {
             if let Some(row) = by_label.get(&spec.label) {
                 let want = json!({
                     "parent_label": spec.parent,
-                    "can_have_staff": spec.can_have_staff,
-                    "can_have_patrons": spec.can_have_patrons,
+                    "presence": spec.presence,
+                    "operator": spec.operator,
                 });
                 section.push(spec.label.clone(), compare(&want, row));
                 continue;
@@ -948,11 +968,11 @@ impl<'a> Run<'a> {
                     ));
                 }
             }
-            if let Some(v) = spec.can_have_staff {
-                body["can_have_staff"] = json!(v);
+            if let Some(v) = spec.presence {
+                body["presence"] = json!(v);
             }
-            if let Some(v) = spec.can_have_patrons {
-                body["can_have_patrons"] = json!(v);
+            if let Some(v) = spec.operator {
+                body["operator"] = json!(v);
             }
             self.planned.unit_types.insert(spec.label.clone());
 
@@ -2344,5 +2364,50 @@ mod tests {
         let idx = index_by(rows, "code");
         assert_eq!(idx.len(), 1);
         assert!(idx.contains_key("a"));
+    }
+
+    #[test]
+    fn unit_type_presence_and_operator_parse_and_compare() {
+        let m: Manifest = serde_json::from_str(
+            r#"{"org_unit_types": [
+                {"label": "Root", "presence": "grouping"},
+                {"label": "Partner site", "parent": "Root",
+                 "presence": "building", "operator": "partner"}
+            ]}"#,
+        )
+        .expect("manifest parses");
+        let spec = &m.org_unit_types[1];
+        let want = json!({"presence": spec.presence, "operator": spec.operator});
+        assert_eq!(want, json!({"presence": "building", "operator": "partner"}));
+
+        // A live row with another operator is reported, not changed.
+        let have = json!({"presence": "building", "operator": "library"});
+        let diffs = diff_fields(&want, &have);
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].field, "operator");
+
+        // Left out of the manifest, they are not compared.
+        let root = &m.org_unit_types[0];
+        let want = json!({"presence": root.presence, "operator": root.operator});
+        assert!(
+            diff_fields(
+                &want,
+                &json!({"presence": "grouping", "operator": "partner"})
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn an_unknown_presence_fails_when_the_manifest_is_read() {
+        let err = serde_json::from_str::<Manifest>(
+            r#"{"org_unit_types": [{"label": "Online", "presence": "virtual"}]}"#,
+        )
+        .err()
+        .expect("virtual is not a presence");
+        assert!(
+            err.to_string().contains("unknown variant `virtual`"),
+            "{err}"
+        );
     }
 }

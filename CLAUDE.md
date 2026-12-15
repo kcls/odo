@@ -28,7 +28,10 @@ templates, or fixtures.
   accounts, and the root org unit — whose code/label/uuid are deploy-time
   variables defaulting to the demo values); 016 gives the root its time
   zone (`root_timezone`, default America/Los_Angeles), which apps read as
-  the organisation's.
+  the organisation's; 017 gives unit types `presence` and `operator` in
+  place of `can_have_staff`/`can_have_patrons`, and seeds five more types
+  (`docs/tech-docs/org-unit-types.md`). Apps decide by those, never by a
+  type's label.
 - `src/sqitch/demo-data/` — sqitch project `odo-demo`: the sample org tree
   below the root and sample notification email groups whose members are
   undeliverable `example.org` addresses (pinned `5eed0000-…` uuids:

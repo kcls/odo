@@ -1,15 +1,32 @@
 {
   "title": "Org unit types",
-  "subtitle": "Categories of org units (system, region, branch, …) and what each may contain. Every org unit has a type.",
+  "subtitle": "What kind of place or grouping each org unit is: how it exists and who runs it. Every org unit has a type.",
   "new": "New type",
   "columns": {
     "label": "Label",
-    "parent": "Parent type",
-    "contains": "May contain",
+    "parent": "Usual parent",
+    "presence": "Presence",
+    "operator": "Run by",
     "units": "Units"
   },
-  "staff": "Staff",
-  "patrons": "Patrons",
+  "presence": {
+    "building": "Building",
+    "device": "Self-service device",
+    "mobile": "Mobile",
+    "online": "Online",
+    "grouping": "Grouping"
+  },
+  "presenceHint": {
+    "building": "A fixed place people go into: a whole building, or a space within one.",
+    "device": "Unattended self-service, such as lockers, kiosks and book drops.",
+    "mobile": "A vehicle or service that moves between stops, such as a bookmobile.",
+    "online": "A service delivered remotely: web, chat or phone.",
+    "grouping": "A node in the org tree with no presence of its own, such as a region."
+  },
+  "operator": {
+    "library": "The library",
+    "partner": "A partner"
+  },
   "empty": "No unit types configured.",
   "editLabel": "Edit {{label}}",
   "deleteLabel": "Delete {{label}}",
@@ -19,10 +36,12 @@
     "createTitle": "New unit type",
     "editTitle": "Edit unit type",
     "label": "Label",
-    "parent": "Parent type",
+    "parent": "Usual parent type",
     "noParent": "None",
-    "canHaveStaff": "Can have staff",
-    "canHavePatrons": "Can have patrons",
+    "parentHint": "The type a unit of this type usually sits under. A guide only: units can be placed anywhere in the tree.",
+    "presence": "Presence",
+    "operator": "Run by",
+    "operatorHint": "Who runs the service, not who owns the building it is in.",
     "created": "Created {{label}}",
     "updated": "Saved {{label}}"
   },

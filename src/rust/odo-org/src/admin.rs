@@ -24,6 +24,7 @@ use std::sync::Arc;
 use utoipa::ToSchema;
 
 use crate::AppState;
+use crate::attributes::{Operator, Presence};
 
 const READ_PERM: &str = "odo.org.unit.read";
 const WRITE_PERM: &str = "odo.org.unit.write";
@@ -38,10 +39,28 @@ pub struct UnitTypeRow {
     pub label: String,
     pub parent: Option<i32>,
     pub parent_label: Option<String>,
-    pub can_have_staff: bool,
-    pub can_have_patrons: bool,
+    pub presence: Presence,
+    pub operator: Operator,
     /// Active org units of this type.
     pub unit_count: i64,
+}
+
+impl UnitTypeRow {
+    fn new(
+        t: unit_type::Model,
+        parent_label: Option<String>,
+        unit_count: i64,
+    ) -> Result<Self, LocalError> {
+        Ok(Self {
+            presence: Presence::from_db(&t.presence)?,
+            operator: Operator::from_db(&t.operator)?,
+            parent_label,
+            unit_count,
+            id: t.id,
+            label: t.label,
+            parent: t.parent,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -77,10 +96,12 @@ pub struct CreateUnitTypeRequest {
     label: String,
     #[serde(default)]
     parent: Option<i32>,
+    /// Absent means building.
     #[serde(default)]
-    can_have_staff: Option<bool>,
+    presence: Option<Presence>,
+    /// Absent means library.
     #[serde(default)]
-    can_have_patrons: Option<bool>,
+    operator: Option<Operator>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -95,9 +116,9 @@ pub struct UpdateUnitTypeRequest {
     #[serde(default)]
     clear_parent: bool,
     #[serde(default)]
-    can_have_staff: Option<bool>,
+    presence: Option<Presence>,
     #[serde(default)]
-    can_have_patrons: Option<bool>,
+    operator: Option<Operator>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -173,8 +194,8 @@ pub async fn list_unit_types(
     let (sort_col, sort_ord) = params.sort.resolve(
         &[
             ("label", unit_type::Column::Label),
-            ("staff", unit_type::Column::CanHaveStaff),
-            ("patrons", unit_type::Column::CanHavePatrons),
+            ("presence", unit_type::Column::Presence),
+            ("operator", unit_type::Column::Operator),
         ],
         (unit_type::Column::Label, Order::Asc),
     );
@@ -222,16 +243,12 @@ pub async fn list_unit_types(
 
     let rows = types
         .into_iter()
-        .map(|t| UnitTypeRow {
-            parent_label: t.parent.and_then(|p| labels.get(&p).cloned()),
-            unit_count: unit_counts.get(&t.id).copied().unwrap_or(0),
-            id: t.id,
-            label: t.label,
-            parent: t.parent,
-            can_have_staff: t.can_have_staff,
-            can_have_patrons: t.can_have_patrons,
+        .map(|t| {
+            let parent_label = t.parent.and_then(|p| labels.get(&p).cloned());
+            let unit_count = unit_counts.get(&t.id).copied().unwrap_or(0);
+            UnitTypeRow::new(t, parent_label, unit_count)
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Json(Paginated::new(rows, total).into()))
 }
@@ -262,32 +279,22 @@ pub async fn create_unit_type(
 
     tracing::info!(label = %label, "CreateUnitType");
 
-    let mut model = unit_type::ActiveModel {
+    let presence = params.presence.unwrap_or(Presence::Building);
+    let operator = params.operator.unwrap_or(Operator::Library);
+    let model = unit_type::ActiveModel {
         label: Set(label),
         parent: Set(params.parent),
+        presence: Set(presence.as_str().to_string()),
+        operator: Set(operator.as_str().to_string()),
         ..Default::default()
     };
-    if let Some(v) = params.can_have_staff {
-        model.can_have_staff = Set(v);
-    }
-    if let Some(v) = params.can_have_patrons {
-        model.can_have_patrons = Set(v);
-    }
 
     let inserted = model
         .insert(&state.db)
         .await
         .map_err(map_type_label_taken)?;
 
-    Ok(Json(UnitTypeRow {
-        parent_label,
-        unit_count: 0,
-        id: inserted.id,
-        label: inserted.label,
-        parent: inserted.parent,
-        can_have_staff: inserted.can_have_staff,
-        can_have_patrons: inserted.can_have_patrons,
-    }))
+    Ok(Json(UnitTypeRow::new(inserted, parent_label, 0)?))
 }
 
 #[utoipa::path(
@@ -328,11 +335,11 @@ pub async fn update_unit_type(
     if params.clear_parent {
         model.parent = Set(None);
     }
-    if let Some(v) = params.can_have_staff {
-        model.can_have_staff = Set(v);
+    if let Some(v) = params.presence {
+        model.presence = Set(v.as_str().to_string());
     }
-    if let Some(v) = params.can_have_patrons {
-        model.can_have_patrons = Set(v);
+    if let Some(v) = params.operator {
+        model.operator = Set(v.as_str().to_string());
     }
 
     let updated = model
@@ -353,15 +360,7 @@ pub async fn update_unit_type(
         .count(&state.db)
         .await? as i64;
 
-    Ok(Json(UnitTypeRow {
-        parent_label,
-        unit_count,
-        id: updated.id,
-        label: updated.label,
-        parent: updated.parent,
-        can_have_staff: updated.can_have_staff,
-        can_have_patrons: updated.can_have_patrons,
-    }))
+    Ok(Json(UnitTypeRow::new(updated, parent_label, unit_count)?))
 }
 
 #[utoipa::path(

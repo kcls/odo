@@ -26,6 +26,8 @@ async fn tree() {
     assert!(data["id"].is_number());
     assert!(data["label"].is_string());
     assert!(data["parent"].is_null());
+    assert!(data["unit_type"]["presence"].is_string());
+    assert!(data["unit_type"]["operator"].is_string());
     assert!(data["children"].is_array());
     let children = data["children"].as_array().unwrap();
     if !children.is_empty() {

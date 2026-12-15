@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod attributes;
 pub mod handler;
 pub mod org_children;
 

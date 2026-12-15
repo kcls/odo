@@ -4,9 +4,8 @@ import { toast } from "sonner"
 
 import { ApiRequestError } from "@/api/client"
 import { describeError } from "@/api/errors"
-import { orgAdminApi, type UnitType } from "@/api/org"
+import { orgAdminApi, type UnitOperator, type UnitPresence, type UnitType } from "@/api/org"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogClose,
@@ -15,9 +14,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  OPERATORS,
+  PRESENCES,
+  createUnitTypeRequest,
+  unitTypeForm,
+  updateUnitTypeRequest,
+  type UnitTypeForm as Form,
+} from "./unit-type-request"
 
 export type Editing = { mode: "create" } | { mode: "edit"; unitType: UnitType }
 
@@ -64,10 +71,8 @@ function UnitTypeForm({
 }) {
   const { t } = useTranslation(["unitTypes", "common"])
   const existing = editing.mode === "edit" ? editing.unitType : null
-  const [label, setLabel] = useState(existing?.label ?? "")
-  const [parent, setParent] = useState(existing?.parent != null ? String(existing.parent) : NO_PARENT)
-  const [canHaveStaff, setCanHaveStaff] = useState(existing?.can_have_staff ?? false)
-  const [canHavePatrons, setCanHavePatrons] = useState(existing?.can_have_patrons ?? false)
+  const [form, setForm] = useState<Form>(() => unitTypeForm(existing))
+  const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm((f) => ({ ...f, [key]: value }))
   const [labelError, setLabelError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -80,23 +85,10 @@ function UnitTypeForm({
     setPending(true)
     setLabelError(null)
     setError(null)
-    const fields = {
-      label: label.trim(),
-      can_have_staff: canHaveStaff,
-      can_have_patrons: canHavePatrons,
-    }
-    const parentId = parent === NO_PARENT ? null : Number(parent)
     try {
       const saved = existing
-        ? await orgAdminApi.updateUnitType(existing.id, {
-            ...fields,
-            // A null parent means "unchanged" to the API; removing one is
-            // its own flag.
-            ...(parentId !== null
-              ? { parent: parentId }
-              : { clear_parent: existing.parent != null }),
-          })
-        : await orgAdminApi.createUnitType({ ...fields, parent: parentId })
+        ? await orgAdminApi.updateUnitType(existing.id, updateUnitTypeRequest(form, existing))
+        : await orgAdminApi.createUnitType(createUnitTypeRequest(form))
       toast.success(t(existing ? "dialog.updated" : "dialog.created", { label: saved.label }))
       onDone()
     } catch (err) {
@@ -121,16 +113,19 @@ function UnitTypeForm({
             id="unit-type-label"
             required
             autoFocus
-            value={label}
+            value={form.label}
             aria-invalid={labelError !== null}
-            onChange={(e) => setLabel(e.target.value)}
+            onChange={(e) => set("label")(e.target.value)}
           />
           {labelError && <FieldError>{labelError}</FieldError>}
         </Field>
         <Field>
           <FieldLabel htmlFor="unit-type-parent">{t("dialog.parent")}</FieldLabel>
-          <Select value={parent} onValueChange={setParent}>
-            <SelectTrigger id="unit-type-parent" className="w-full">
+          <Select
+            value={form.parent === null ? NO_PARENT : String(form.parent)}
+            onValueChange={(v) => set("parent")(v === NO_PARENT ? null : Number(v))}
+          >
+            <SelectTrigger id="unit-type-parent" className="w-full" aria-describedby="unit-type-parent-hint">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -142,26 +137,39 @@ function UnitTypeForm({
               ))}
             </SelectContent>
           </Select>
+          <FieldDescription id="unit-type-parent-hint">{t("dialog.parentHint")}</FieldDescription>
         </Field>
-        <Field orientation="horizontal">
-          <Checkbox
-            id="unit-type-staff"
-            checked={canHaveStaff}
-            onCheckedChange={(v) => setCanHaveStaff(v === true)}
-          />
-          <FieldLabel htmlFor="unit-type-staff" className="font-normal">
-            {t("dialog.canHaveStaff")}
-          </FieldLabel>
+        <Field>
+          <FieldLabel htmlFor="unit-type-presence">{t("dialog.presence")}</FieldLabel>
+          <Select value={form.presence} onValueChange={(v) => set("presence")(v as UnitPresence)}>
+            <SelectTrigger id="unit-type-presence" className="w-full" aria-describedby="unit-type-presence-hint">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PRESENCES.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {t(`presence.${p}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription id="unit-type-presence-hint">{t(`presenceHint.${form.presence}`)}</FieldDescription>
         </Field>
-        <Field orientation="horizontal">
-          <Checkbox
-            id="unit-type-patrons"
-            checked={canHavePatrons}
-            onCheckedChange={(v) => setCanHavePatrons(v === true)}
-          />
-          <FieldLabel htmlFor="unit-type-patrons" className="font-normal">
-            {t("dialog.canHavePatrons")}
-          </FieldLabel>
+        <Field>
+          <FieldLabel htmlFor="unit-type-operator">{t("dialog.operator")}</FieldLabel>
+          <Select value={form.operator} onValueChange={(v) => set("operator")(v as UnitOperator)}>
+            <SelectTrigger id="unit-type-operator" className="w-full" aria-describedby="unit-type-operator-hint">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {OPERATORS.map((o) => (
+                <SelectItem key={o} value={o}>
+                  {t(`operator.${o}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription id="unit-type-operator-hint">{t("dialog.operatorHint")}</FieldDescription>
         </Field>
         {error && <FieldError>{error}</FieldError>}
       </FieldGroup>
@@ -171,7 +179,7 @@ function UnitTypeForm({
             {t("common:actions.cancel")}
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={pending || !label.trim()}>
+        <Button type="submit" disabled={pending || !form.label.trim()}>
           {t("common:actions.save")}
         </Button>
       </DialogFooter>

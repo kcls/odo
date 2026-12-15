@@ -3,7 +3,7 @@ use axum::middleware;
 use axum::routing::{get, post};
 use odo_client::auth::TokenManager;
 use odo_org::AppState;
-use odo_org::{admin, handler, org_children};
+use odo_org::{admin, attributes, handler, org_children};
 use odo_service::health;
 use odo_service::middleware::{log_access, request_tracing, require_auth};
 use std::env;
@@ -43,6 +43,8 @@ use utoipa::OpenApi;
         org_children::delete_operating_hours,
     ),
     components(schemas(
+        attributes::Presence,
+        attributes::Operator,
         handler::OrgUnitType,
         handler::OrgUnitResponse,
         handler::OrgUnitDetailResponse,

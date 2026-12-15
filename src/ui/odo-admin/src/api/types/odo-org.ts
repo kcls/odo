@@ -531,11 +531,11 @@ export interface components {
             unit_type: number;
         };
         CreateUnitTypeRequest: {
-            can_have_patrons?: boolean | null;
-            can_have_staff?: boolean | null;
             label: string;
+            operator?: null | components["schemas"]["Operator"];
             /** Format: int32 */
             parent?: number | null;
+            presence?: null | components["schemas"]["Presence"];
         };
         LabelBatchRequest: {
             /** @description Lookup by database id. */
@@ -584,6 +584,11 @@ export interface components {
             /** Format: int32 */
             org_unit: number;
         };
+        /**
+         * @description Who runs the service. Not who owns the building.
+         * @enum {string}
+         */
+        Operator: "library" | "partner";
         OrgAdminSuccessResponse: {
             success: boolean;
         };
@@ -633,13 +638,13 @@ export interface components {
             uuid: string;
         };
         OrgUnitType: {
-            can_have_patrons: boolean;
-            can_have_staff: boolean;
             /** Format: int32 */
             id: number;
             label: string;
+            operator: components["schemas"]["Operator"];
             /** Format: int32 */
             parent?: number | null;
+            presence: components["schemas"]["Presence"];
         };
         /**
          * @description Standard pagination inputs for admin list endpoints. Flatten this into a
@@ -661,6 +666,11 @@ export interface components {
             /** Format: int64 */
             offset?: number | null;
         };
+        /**
+         * @description How a unit of the type exists.
+         * @enum {string}
+         */
+        Presence: "building" | "device" | "mobile" | "online" | "grouping";
         /**
          * @description Standard sort inputs for admin list endpoints. Flatten this into a
          *     per-resource request struct alongside `Page`:
@@ -723,14 +733,14 @@ export interface components {
             total: number;
         };
         UnitTypeRow: {
-            can_have_patrons: boolean;
-            can_have_staff: boolean;
             /** Format: int32 */
             id: number;
             label: string;
+            operator: components["schemas"]["Operator"];
             /** Format: int32 */
             parent?: number | null;
             parent_label?: string | null;
+            presence: components["schemas"]["Presence"];
             /**
              * Format: int64
              * @description Active org units of this type.
@@ -778,18 +788,18 @@ export interface components {
             unit_type?: number | null;
         };
         UpdateUnitTypeRequest: {
-            can_have_patrons?: boolean | null;
-            can_have_staff?: boolean | null;
             /** @description Remove the parent type. Not allowed together with `parent`. */
             clear_parent?: boolean;
             /** Format: int32 */
             id: number;
             label?: string | null;
+            operator?: null | components["schemas"]["Operator"];
             /**
              * Format: int32
              * @description A null or absent parent leaves it unchanged; see `clear_parent`.
              */
             parent?: number | null;
+            presence?: null | components["schemas"]["Presence"];
         };
     };
     responses: never;
