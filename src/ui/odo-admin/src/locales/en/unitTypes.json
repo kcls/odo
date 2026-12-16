@@ -24,7 +24,7 @@
     "grouping": "A node in the org tree with no presence of its own, such as a region."
   },
   "operator": {
-    "library": "The library",
+    "library": "{{library}}",
     "partner": "A partner"
   },
   "empty": "No unit types configured.",

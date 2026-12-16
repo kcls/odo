@@ -109,6 +109,10 @@ export const orgAdminApi = {
   async fetchTree(): Promise<Flattened<OrgUnitNode>[]> {
     return flattenTree([await apiGet<OrgUnitNode>("/api/v1/odo/org/tree")])
   },
+  /** The root unit alone, without its children. */
+  fetchRoot(): Promise<OrgUnitNode> {
+    return apiGet("/api/v1/odo/org/root")
+  },
 
   createUnit(params: S["CreateUnitRequest"]): Promise<UnitRow> {
     return apiPost(`${ORG_ADMIN}/unit/create`, params)

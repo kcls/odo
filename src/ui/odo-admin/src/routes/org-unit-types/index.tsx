@@ -17,17 +17,19 @@ import { loadNamespaces } from "@/i18n"
 import { UnitTypeDialog, type Editing } from "./unit-type-dialog"
 
 export async function loader() {
-  const [unitTypes, perms] = await Promise.all([
+  const [unitTypes, root, perms] = await Promise.all([
     orgAdminApi.listAllUnitTypes(),
+    orgAdminApi.fetchRoot(),
     checkPerms({ canWrite: PERMS.ORG_UNIT_WRITE }),
     loadNamespaces("unitTypes"),
   ])
-  return { unitTypes, ...perms }
+  // The root unit is the library itself, so its label names the operator.
+  return { unitTypes, library: root.label, ...perms }
 }
 
 /** Reference data for the org tree: a small list, loaded whole. */
 export function Component() {
-  const { unitTypes, canWrite } = useLoaderData<typeof loader>()
+  const { unitTypes, library, canWrite } = useLoaderData<typeof loader>()
   const { t } = useTranslation(["unitTypes", "common"])
   const revalidator = useRevalidator()
   const reportError = useReportError()
@@ -48,7 +50,7 @@ export function Component() {
     { id: "label", header: t("columns.label"), cell: (u) => <span className="font-medium">{u.label}</span> },
     { id: "parent", header: t("columns.parent"), cell: (u) => u.parent_label ?? t("common:none") },
     { id: "presence", header: t("columns.presence"), cell: (u) => t(`presence.${u.presence}`) },
-    { id: "operator", header: t("columns.operator"), cell: (u) => t(`operator.${u.operator}`) },
+    { id: "operator", header: t("columns.operator"), cell: (u) => t(`operator.${u.operator}`, { library }) },
     { id: "units", header: t("columns.units"), className: "w-24 tabular-nums", cell: (u) => u.unit_count },
   ]
   if (canWrite) {
@@ -106,6 +108,7 @@ export function Component() {
       <UnitTypeDialog
         editing={editing}
         unitTypes={unitTypes}
+        library={library}
         onOpenChange={(open) => !open && setEditing(null)}
         onSaved={() => void revalidator.revalidate()}
       />

@@ -34,11 +34,14 @@ const NO_PARENT = "none"
 export function UnitTypeDialog({
   editing,
   unitTypes,
+  library,
   onOpenChange,
   onSaved,
 }: {
   editing: Editing | null
   unitTypes: UnitType[]
+  /** The root unit's label, naming the library as an operator. */
+  library: string
   onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
@@ -49,6 +52,7 @@ export function UnitTypeDialog({
           <UnitTypeForm
             editing={editing}
             unitTypes={unitTypes}
+            library={library}
             onDone={() => {
               onOpenChange(false)
               onSaved()
@@ -63,10 +67,12 @@ export function UnitTypeDialog({
 function UnitTypeForm({
   editing,
   unitTypes,
+  library,
   onDone,
 }: {
   editing: Editing
   unitTypes: UnitType[]
+  library: string
   onDone: () => void
 }) {
   const { t } = useTranslation(["unitTypes", "common"])
@@ -164,7 +170,7 @@ function UnitTypeForm({
             <SelectContent>
               {OPERATORS.map((o) => (
                 <SelectItem key={o} value={o}>
-                  {t(`operator.${o}`)}
+                  {t(`operator.${o}`, { library })}
                 </SelectItem>
               ))}
             </SelectContent>
