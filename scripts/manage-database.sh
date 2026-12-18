@@ -28,18 +28,37 @@
 #   tests/fixtures/        dev/CI fixtures: not a sqitch project, plain
 #                          idempotent SQL applied in filename order, with
 #                          no revert path.
+#   src/sqitch/odo-registration/
+#                          apps only: what the app installs in odo's
+#                          database (permissions, roles, templates, ...),
+#                          its own sqitch project. The *-registration
+#                          commands deploy it with odo's connection and
+#                          registry, not the app's, so its plan can
+#                          require odo's changes (odo:<change>).
 
 set -e
 
 # Get script directory and project root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ODO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/lib/project.sh"
-PROJECT_ROOT="$(resolve_project_root "$(cd "$SCRIPT_DIR/.." && pwd)")"
+PROJECT_ROOT="$(resolve_project_root "$ODO_ROOT")"
 echo "Project: $PROJECT_ROOT"
+
+COMMAND=${1:-help}
 
 # Source common database functions
 source "$SCRIPT_DIR/common.sh"
-load_db_config "$PROJECT_ROOT" || exit 1
+
+# The database to act on: the project's own, except for the registration
+# commands, which take the app's plan into odo's database.
+DB_ROOT="$PROJECT_ROOT"
+case "$COMMAND" in
+    deploy-registration|revert-registration|status-registration|verify-registration)
+        DB_ROOT="$ODO_ROOT"
+        ;;
+esac
+load_db_config "$DB_ROOT" || exit 1
 
 SERVICE_MAP="$PROJECT_ROOT/service-map.yaml"
 OWNS_SERVER="$(yq eval '.database.owns_server // false' "$SERVICE_MAP")"
@@ -49,13 +68,13 @@ OWNS_SERVER="$(yq eval '.database.owns_server // false' "$SERVICE_MAP")"
 ME="${ODO_INVOKED_AS:-$0}"
 
 # Default values
-COMMAND=${1:-help}
 DRY_RUN=${DRY_RUN:-false}
 NAMESPACE=$DB_SECRET_NAMESPACE
 
 SQITCH_DIR="${SQITCH_DIR:-$PROJECT_ROOT/src/sqitch}"
 SQITCH_CORE_DIR="${SQITCH_CORE_DIR:-$SQITCH_DIR/core}"
 SQITCH_DEMO_DIR="${SQITCH_DEMO_DIR:-$SQITCH_DIR/demo-data}"
+SQITCH_REGISTRATION_DIR="${SQITCH_REGISTRATION_DIR:-$SQITCH_DIR/odo-registration}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-$PROJECT_ROOT/tests/fixtures}"
 
 # Function to show usage
@@ -82,6 +101,12 @@ usage() {
     echo "  revert-demo      Revert the demo data, leaving the schema in place"
     echo "  status-demo      Show demo project deployment status"
     echo
+    echo "App Registration Commands (from an app's checkout; act on odo's database):"
+    echo "  deploy-registration [target]  Deploy the app's src/sqitch/odo-registration"
+    echo "  revert-registration [target]  Revert it to target (all of it without one)"
+    echo "  status-registration           Show its deployment status"
+    echo "  verify-registration           Verify its deployed changes"
+    echo
     echo "Test Data Commands:"
     echo "  deploy-test      Deploy test data (idempotent SQL, tests/fixtures/)"
     echo "  reset-demo       DESTRUCTIVE: revert + redeploy everything (schema + demo), then reload test data"
@@ -100,6 +125,8 @@ usage() {
     echo "  ODO_PROJECT_ROOT=/path    Project to act on (default: see lib/project.sh)"
     echo "  SQITCH_CORE_DIR=/path     Override core directory (default: $SQITCH_CORE_DIR)"
     echo "  SQITCH_DEMO_DIR=/path     Override demo-data directory (default: $SQITCH_DEMO_DIR)"
+    echo "  SQITCH_REGISTRATION_DIR=/path  Override the app's registration directory"
+    echo "                            (default: $SQITCH_REGISTRATION_DIR)"
     echo "  TEST_DATA_DIR=/path       Override fixtures directory (default: $TEST_DATA_DIR)"
     echo
     echo "Note: Database credentials are retrieved from Kubernetes secret by default"
@@ -284,9 +311,40 @@ sqitch_status_demo() {
     run_sqitch "$SQITCH_DEMO_DIR" status
 }
 
-# The demo project's sqitch name, from the %project pragma of its plan.
-demo_project_name() {
-    sed -n 's/^%project=\([^[:space:]]*\).*/\1/p' "$SQITCH_DEMO_DIR/sqitch.plan" 2>/dev/null | head -1
+# A sqitch project's name, from the %project pragma of its plan.
+# Usage: plan_project_name <sqitch-dir>
+plan_project_name() {
+    sed -n 's/^%project=\([^[:space:]]*\).*/\1/p' "$1/sqitch.plan" 2>/dev/null | head -1
+}
+
+# Refuse a whole-database revert while another project in the registry
+# still requires the schema project's changes: an app's registration
+# (deploy-registration) does. sqitch refuses too, but only after the demo
+# project has gone, and without saying what to do. The demo project is
+# not counted: revert_demo_if_deployed reverts it first.
+#
+# If the query fails (no registry yet), there is nothing to protect and
+# sqitch has the last word.
+refuse_if_dependents() {
+    local core demo dependents
+    core="$(plan_project_name "$SQITCH_CORE_DIR")"
+    demo="$(plan_project_name "$SQITCH_DEMO_DIR")"
+    dependents=$(PGPASSWORD="$PGPASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" \
+        -d "$PGDATABASE" -tAc \
+        "SELECT string_agg(DISTINCT c.project, ', ' ORDER BY c.project)
+           FROM sqitch.dependencies d
+           JOIN sqitch.changes c ON c.change_id = d.change_id
+           JOIN sqitch.changes r ON r.change_id = d.dependency_id
+          WHERE r.project = '$core'
+            AND c.project NOT IN ('$core', '$demo')" 2>/dev/null) || dependents=""
+
+    if [ -n "$dependents" ]; then
+        echo -e "${RED}Cannot revert '$core': deployed projects require it: $dependents${NC}" >&2
+        echo "Revert each first, from the checkout of the app it belongs to:" >&2
+        echo "  scripts/manage-database.sh revert-registration" >&2
+        echo "Nothing has been reverted." >&2
+        exit 1
+    fi
 }
 
 # Revert the demo project if it has anything deployed. The demo project
@@ -297,7 +355,7 @@ revert_demo_if_deployed() {
     [ -d "$SQITCH_DEMO_DIR" ] || return 0
 
     local project
-    project="$(demo_project_name)"
+    project="$(plan_project_name "$SQITCH_DEMO_DIR")"
     if [ -z "$project" ]; then
         echo -e "${RED}No %project in $SQITCH_DEMO_DIR/sqitch.plan${NC}" >&2
         return 1
@@ -323,6 +381,7 @@ sqitch_revert_all() {
     echo -e "\n${YELLOW}Reverting all database schema changes${NC}"
     echo -e "${RED}WARNING: This will remove all deployed schema changes!${NC}"
 
+    refuse_if_dependents
     revert_demo_if_deployed
     run_sqitch "$SQITCH_CORE_DIR" revert
     echo -e "${GREEN}All schema changes reverted successfully${NC}"
@@ -342,6 +401,47 @@ sqitch_verify() {
 sqitch_log() {
     echo -e "\n${YELLOW}Schema deployment history${NC}"
     run_sqitch "$SQITCH_CORE_DIR" log
+}
+
+# App registration commands: the app's own project in odo's database (see
+# the layout above). The connection is already odo's (DB_ROOT).
+require_registration_project() {
+    if [ ! -f "$SQITCH_REGISTRATION_DIR/sqitch.plan" ]; then
+        echo -e "${RED}No registration project at $SQITCH_REGISTRATION_DIR${NC}" >&2
+        echo "Run this from the checkout of an app that installs data in odo" >&2
+        echo "(its scripts/manage-database.sh), or set ODO_PROJECT_ROOT to it." >&2
+        exit 1
+    fi
+}
+
+sqitch_deploy_registration() {
+    local target="${2:-HEAD}"
+    require_registration_project
+    echo -e "\n${YELLOW}Deploying $(plan_project_name "$SQITCH_REGISTRATION_DIR") into odo's database${NC}"
+    run_sqitch "$SQITCH_REGISTRATION_DIR" deploy $target
+    echo -e "${GREEN}Registration deployment completed successfully${NC}"
+}
+
+# sqitch asks for confirmation; declining exits non-zero, which stops here.
+sqitch_revert_registration() {
+    local target="$2"
+    require_registration_project
+    echo -e "\n${YELLOW}Reverting $(plan_project_name "$SQITCH_REGISTRATION_DIR") in odo's database${NC}"
+    run_sqitch "$SQITCH_REGISTRATION_DIR" revert $target
+    echo -e "${GREEN}Registration revert completed successfully${NC}"
+}
+
+sqitch_status_registration() {
+    require_registration_project
+    echo -e "\n${YELLOW}Checking registration deployment status${NC}"
+    run_sqitch "$SQITCH_REGISTRATION_DIR" status
+}
+
+sqitch_verify_registration() {
+    require_registration_project
+    echo -e "\n${YELLOW}Verifying deployed registration changes${NC}"
+    run_sqitch "$SQITCH_REGISTRATION_DIR" verify
+    echo -e "${GREEN}Registration verification completed${NC}"
 }
 
 # Test data: plain idempotent SQL files applied in filename order. Not a
@@ -375,6 +475,7 @@ deploy_test_data() {
 # (and the demo project, when there is one), then reload the idempotent
 # test data (tests/fixtures/).
 reset_demo_data() {
+    refuse_if_dependents
     echo -e "\n${RED}WARNING: this reverts and redeploys ALL schema changes in database '${PGDATABASE}', wiping all data.${NC}"
     read -r -p "Type 'reset' to confirm: " confirmation
     if [[ "$confirmation" != "reset" ]]; then
@@ -668,6 +769,18 @@ case "$COMMAND" in
         ;;
     status-demo)
         sqitch_status_demo
+        ;;
+    deploy-registration)
+        sqitch_deploy_registration "$@"
+        ;;
+    revert-registration)
+        sqitch_revert_registration "$@"
+        ;;
+    status-registration)
+        sqitch_status_registration
+        ;;
+    verify-registration)
+        sqitch_verify_registration
         ;;
     deploy-test)
         deploy_test_data

@@ -120,6 +120,21 @@ templates, or fixtures.
   uuids. Anything an app stores or a JWT carries is the uuid. The JWT
   `org_unit` claim is the working org unit's uuid (string). Never add an
   API that makes an app persist an odo integer id.
+- **App and site data in SQL**: an app's platform data and an
+  installation's site data may instead be a sqitch project writing odo's
+  tables directly, which can update and remove as well as create (Current
+  and odo-deploy's sites are moving to this). Only the tables listed in
+  `docs/tech-docs/writing-data-in-sql.md` are open to it, and they are a
+  contract: changing one of their columns is a breaking change for apps
+  and sites. `018_data_checks` enforces in the database the checks only
+  the API made (codes, asset paths, SAML normalizers); keep it in step
+  with `clean_code`, odo-asset's `clean_path` and odo-auth's
+  `NORMALIZERS`. An app keeps its project in `src/sqitch/odo-registration`;
+  `manage-database.sh deploy-registration` (and `revert-`, `status-`,
+  `verify-registration`) run from the app's checkout deploy it with odo's
+  connection and registry. While one is deployed, odo's `revert-all` and
+  `reset-demo` refuse (`refuse_if_dependents`), since it requires odo's
+  changes.
 - **App registration**: apps install their platform data (permissions,
   roles, grants, templates, asset directories — including their upload
   routing: each directory row may map an entity_type + optional category
