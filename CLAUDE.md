@@ -31,7 +31,9 @@ templates, or fixtures.
   the organisation's; 017 gives unit types `presence` and `operator` in
   place of `can_have_staff`/`can_have_patrons`, and seeds five more types
   (`docs/tech-docs/org-unit-types.md`). Apps decide by those, never by a
-  type's label.
+  type's label. 018 adds CHECKs for the rules the admin API applied to
+  org unit codes, asset directory paths and SAML attribute normalizers,
+  so data written in SQL meets them too.
 - `src/sqitch/demo-data/` — sqitch project `odo-demo`: the sample org tree
   below the root and sample notification email groups whose members are
   undeliverable `example.org` addresses (pinned `5eed0000-…` uuids:
