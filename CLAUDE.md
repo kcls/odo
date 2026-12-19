@@ -142,8 +142,9 @@ templates, or fixtures.
   password, and `tests/fixtures/` restores a known dev one for dev/CI. It
   stays active — application background jobs authenticate as it
   continuously, so the password is the control there, not the status
-  flag. `odo-registration` ships disabled (the seed plus
-  `004_registration_account_lockdown`), and nothing enables it any more.
+  flag. `odo-registration` (uuid `5eed…0002`) is inactive, with no role
+  (019) and a password nobody holds: it is only the author recorded on
+  data installed in SQL, and apps pin its uuid, so it must stay.
 - Paginated admin lists use `odo_service::page_type!` (a generic
   Paginated<T> produces untyped rows in the generated TS).
 - Soft deletes only (`deleted_at`); a DB trigger blocks hard deletes.
