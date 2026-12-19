@@ -79,10 +79,6 @@ pub const MUTABLE: TestUser = TestUser {
 pub const NOTIFY_SERVICE_USERNAME: &str = "odo-notify-service";
 pub const NOTIFY_SERVICE_PASSWORD: &str = "odo-notify-service-dev-only";
 
-/// Machine account apps use to register their seed data (platform seed).
-pub const REGISTRATION_USERNAME: &str = "odo-registration";
-pub const REGISTRATION_PASSWORD: &str = "odo-registration-dev-only";
-
 pub fn client() -> Client {
     Client::builder()
         .timeout(std::time::Duration::from_secs(10))

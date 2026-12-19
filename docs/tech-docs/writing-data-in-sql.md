@@ -1,9 +1,9 @@
 # Writing odo data in SQL
 
-An application's platform data, and an installation's own site data, can
-be installed by a sqitch project that writes odo's tables directly. This
-replaces applying a JSON manifest with `odo-register`, which goes through
-the admin APIs and can only create. A sqitch project can also change and
+An application's platform data, and an installation's own site data, are
+installed by a sqitch project that writes odo's tables directly. That
+replaced odo-register, a CLI that applied JSON manifests through the
+admin APIs and could only create. A sqitch project can also change and
 remove what it installed.
 
 Writing directly skips the APIs' input checks. 018 makes the database
@@ -40,15 +40,15 @@ site data. An installation that adds a type of its own writes
 ## What it doesn't check
 
 - **Templates compile.** The API compiles the subject and bodies against `sample_data` on create. In SQL, a broken template shows up only when a notification is sent, as a render error. Check it in the application's CI instead, by rendering each template with its sample data.
-- **`notification.template.created_by`** is NOT NULL with no default. Set it to the account the data belongs to, such as the `odo-registration` account (uuid `5eed0000-0000-4000-a000-000000000002`), looked up by uuid. Also set `app.actor_id` to that account's id, so the version trigger records who made the change. That lets an update be told apart from one made by hand in odo-admin.
+- **`notification.template.created_by`** is NOT NULL with no default. Set it to the `odo-registration` account (uuid `5eed0000-0000-4000-a000-000000000002`), looked up by uuid: it can't log in, and exists to be the author of installed data. Also set `app.actor_id` to that account's id, so the version trigger records who made the change. That lets an update be told apart from one made by hand in odo-admin.
 - **`notification.template.org_unit`** defaults to a hard-coded `1`. Set it to the root instead: `(SELECT id FROM org.unit WHERE parent IS NULL AND deleted_at IS NULL)`.
 - **A NULL normalizer escapes the unique key.** `auth.saml_idp_attribute` is unique on `(idp, key, normalizer)`, so a second row with a NULL normalizer is not a conflict. Insert with `WHERE NOT EXISTS`, not `ON CONFLICT`.
-- **SAML attribute maps are expanded per IdP.** `odo-register` adds a map for every IdP that defines the attribute's key. In SQL, join on `auth.saml_idp_attribute` by key to do the same.
+- **SAML attribute maps are expanded per IdP.** A map belongs to one IdP's attribute, so add one for every IdP that defines the key: join on `auth.saml_idp_attribute` by key.
 - **Trimming.** The API trims labels and codes; SQL stores what it's given.
 
 ## Writing changes
 
-- **Insert only what's missing,** by natural key: `ON CONFLICT DO NOTHING`, or `WHERE NOT EXISTS` where the key is a partial index or holds a NULL. This lets the first change run over data `odo-register` installed earlier without failing or changing it.
+- **Insert only what's missing,** by natural key: `ON CONFLICT DO NOTHING`, or `WHERE NOT EXISTS` where the key is a partial index or holds a NULL. This lets a project's first change run over data installed earlier, by hand or by the old odo-register, without failing or changing it.
 - **Pin a uuid for anything another database refers to,** such as org units and email groups that an application stores. A rebuilt database then gets the same uuids, and those references still resolve.
 - **Guard updates on the value being replaced** (`… AND label = 'old label'`), so a change made by hand in odo-admin since stays as it was set. The revert guards on the new value the same way.
 - **Name the odo changes the data needs** with a cross-project dependency, such as `odo:018_data_checks`. sqitch then refuses to deploy until they're there.

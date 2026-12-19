@@ -6,9 +6,8 @@
 -- draft-reminder job all expect to log in as it, so the known password
 -- lives here with the rest of the dev fixtures rather than in the schema.
 --
--- Unlike odo-registration there is no status to flip: this account stays
--- active in the seed, because background jobs authenticate as it
--- continuously rather than for the length of one run.
+-- There is no status to flip: this account stays active in the seed,
+-- because background jobs authenticate as it continuously.
 --
 -- Consequence worth keeping in mind: any install that runs deploy-test
 -- has an odo-notify-service account with a published password. That is

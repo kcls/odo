@@ -57,7 +57,6 @@ jobs:
             src/rust/odo-org
             src/rust/odo-notify
             src/rust/odo-asset
-            src/rust/odo-register
 
       # One crate per directory, no workspace root, so this walks them. Every
       # crate is checked before the job fails rather than stopping at the first
@@ -78,7 +77,7 @@ jobs:
           }
 
           for crate in odo-client odo-service odo-entity \
-                       odo-auth odo-org odo-notify odo-asset odo-register; do
+                       odo-auth odo-org odo-notify odo-asset; do
             run "clippy $crate" "src/rust/$crate" clippy --all-targets -- -D warnings
             run "test $crate"   "src/rust/$crate" test
           done

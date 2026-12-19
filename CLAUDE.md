@@ -21,8 +21,7 @@ templates, or fixtures.
   odo-auth, odo-org, odo-notify, odo-asset; shared crates odo-client
   (HTTP clients, error, context, JWT), odo-service (server scaffold,
   middleware, `page_type!`), odo-entity (SeaORM entities, private to the
-  services — apps must NOT depend on it); odo-register (CLI: applies app
-  registration manifests to the APIs).
+  services — apps must NOT depend on it).
 - `src/sqitch/core/` — sqitch project `odo`: 001 baseline (squashed
   schema) + 002 seed (permissions, platform roles, unit types, machine
   accounts, and the root org unit — whose code/label/uuid are deploy-time
@@ -88,9 +87,9 @@ templates, or fixtures.
 - `common.sh` defaults to odo's own database (`odo-pub`/
   `postgres-credentials`, the copy the services read; the writers also
   keep one in `odo-core` for odo-deploy). Only scripts that call
-  `load_db_config` switch to a project's. Keep it that way:
-  `load-data-manifest.sh` runs from app checkouts but must always work
-  on odo's database.
+  `load_db_config` switch to a project's. `manage-database.sh`'s
+  `*-registration` commands run from app checkouts but load odo's own
+  config, since they act on odo's database.
 - `./scripts/run-tests.sh --db --integration --e2e --unit --load`
   (the DB endpoint resolves from the secret's `DATABASE_URL`; `PG*` env
   vars only override it).
@@ -120,63 +119,37 @@ templates, or fixtures.
   uuids. Anything an app stores or a JWT carries is the uuid. The JWT
   `org_unit` claim is the working org unit's uuid (string). Never add an
   API that makes an app persist an odo integer id.
-- **App and site data in SQL**: an app's platform data and an
-  installation's site data may instead be a sqitch project writing odo's
-  tables directly, which can update and remove as well as create (Current
-  and odo-deploy's sites are moving to this). Only the tables listed in
-  `docs/tech-docs/writing-data-in-sql.md` are open to it, and they are a
-  contract: changing one of their columns is a breaking change for apps
-  and sites. `018_data_checks` enforces in the database the checks only
-  the API made (codes, asset paths, SAML normalizers); keep it in step
-  with `clean_code`, odo-asset's `clean_path` and odo-auth's
+- **App and site data in SQL**: an app's platform data (permissions,
+  roles, grants, templates, asset directories with their upload routing)
+  and an installation's site data (org tree, SAML setup, its own roles,
+  default roles) are sqitch projects writing odo's tables directly, so
+  they can update and remove as well as create. Only the tables listed
+  in `docs/tech-docs/writing-data-in-sql.md` are open to them, and they
+  are a contract: changing one of their columns is a breaking change for
+  apps and sites. `018_data_checks` enforces in the database the checks
+  only the API made (codes, asset paths, SAML normalizers); keep it in
+  step with `clean_code`, odo-asset's `clean_path` and odo-auth's
   `NORMALIZERS`. An app keeps its project in `src/sqitch/odo-registration`;
   `manage-database.sh deploy-registration` (and `revert-`, `status-`,
   `verify-registration`) run from the app's checkout deploy it with odo's
-  connection and registry. While one is deployed, odo's `revert-all` and
-  `reset-demo` refuse (`refuse_if_dependents`), since it requires odo's
-  changes.
-- **App registration**: apps install their platform data (permissions,
-  roles, grants, templates, asset directories — including their upload
-  routing: each directory row may map an entity_type + optional category
-  to its path — SAML maps and default roles, fixture users/assignments)
-  via a JSON manifest applied by `odo-register` with the
-  `odo-registration` machine account. Upsert-only: it reads what exists
-  first, creates what is missing, reports rows whose values differ from
-  the manifest, and never updates or deletes. New registration surface
-  belongs behind perms held by that account (see the seed) — a read perm
-  as well as the write, since
-  `odo-register --plan` reads everything it registers. Manifests live in
-  the app's own repo; run `./scripts/load-data-manifest.sh <manifest.json>`
-  from here — it summarizes each manifest and the target, runs `--plan`
-  under its own short activation of the account, stops there when the
-  plan has nothing to create, otherwise waits for confirmation
-  (`--force` skips it; a non-TTY without `--force` refuses before
-  activating anything), then activates the account again, applies and
-  disables it, so hosted apps never hold registration credentials.
-- **Org structure via manifest**: `org_unit_types` (by `label`) and
-  `org_units` (by `code`, with `parent` code and `unit_type` label) are
-  manifest keys too, applied before everything else so later
-  `user_role_assignments` resolve. Natural keys only — odo-register maps
-  them to ids against the live tree, so **a parent must be listed before
-  its children**, and the single root is seeded, never registered.
-  `005_registration_org_units` grants the account
-  `odo.org.unit.read/write` for this; it is the one grant that exists for
-  an installation's own site data rather than for app registration, so
-  split it into a separate account if app manifests ever become less
-  trusted.
-- Machine accounts: both ship with unknowable passwords, and
-  `tests/fixtures/` restores known dev ones for dev/CI.
-  `odo-registration` additionally ships *disabled* (the seed plus
-  `004_registration_account_lockdown`); only `load-data-manifest.sh`
-  enables it, for the length of one run. `odo-notify-service` stays
-  active — application background jobs authenticate as it continuously,
-  so the password is the control there, not the status flag.
+  connection and registry, and `deploy-test-registration` loads its dev
+  users from `tests/fixtures/odo-registration/`. While one is deployed,
+  odo's `revert-all` and `reset-demo` refuse (`refuse_if_dependents`),
+  since it requires odo's changes. This replaced odo-register, a CLI
+  that applied JSON manifests through the admin APIs and could only
+  create; there is no API-driven registration path any more.
+- Machine accounts: `odo-notify-service` ships with an unknowable
+  password, and `tests/fixtures/` restores a known dev one for dev/CI. It
+  stays active — application background jobs authenticate as it
+  continuously, so the password is the control there, not the status
+  flag. `odo-registration` ships disabled (the seed plus
+  `004_registration_account_lockdown`), and nothing enables it any more.
 - Paginated admin lists use `odo_service::page_type!` (a generic
   Paginated<T> produces untyped rows in the generated TS).
 - Soft deletes only (`deleted_at`); a DB trigger blocks hard deletes.
 - A sqitch **verify** script must only assert what holds on every install.
   `tests/fixtures/` deliberately reverses some schema effects for dev/CI (it
-  reactivates `odo-registration` and restores its published password), so a
+  gives `odo-notify-service` a published password), so a
   verify that asserts account status or a password hash fails permanently on
   any box that has run `deploy-test` — which silently costs you `verify` as a
   gate everywhere. Assert structure; leave environment-dependent state to the

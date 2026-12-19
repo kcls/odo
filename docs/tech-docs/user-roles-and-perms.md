@@ -110,23 +110,22 @@ mappings, the SAML overview for default roles), with `odo.auth.saml.read`
 and `odo.auth.saml.write`. A role can't be deleted while a mapping or a
 default role refers to it.
 
-Manifests register them with odo-register (`load-data-manifest.sh`),
-upsert-only like everything else there:
+Outside odo-admin, a site installs them in SQL from its own sqitch
+project (see `writing-data-in-sql.md`). A mapping belongs to an IdP's
+attribute, so add one for every IdP that defines the key:
 
-```json
-{
-  "saml_attr_role_maps": {
-    "attr_key": "Title",
-    "maps": [{ "role": "branch-manager", "attr_value": "Branch Manager" }]
-  },
-  "saml_default_roles": [
-    { "role": "incident-staff" },
-    { "role": "ideal-user", "is_active": true }
-  ]
-}
+```sql
+INSERT INTO authz.saml_attr_role_map (attr, role, attr_value)
+SELECT a.id, 'branch-manager', 'Branch Manager'
+  FROM auth.saml_idp_attribute a
+ WHERE a.key = 'Title'
+ON CONFLICT (attr, role, attr_value) DO NOTHING;
+
+INSERT INTO authz.saml_default_role (role) VALUES ('incident-staff')
+ON CONFLICT (role) DO NOTHING;
 ```
 
-`is_active` is optional (true). A default role's role must exist, or be
-created earlier in the same run. Default roles are site data: which apps'
-roles every staff member gets is a site's decision, so they belong in a
-site's manifests (odo-deploy), not an app's.
+`is_active` defaults to true on both. A mapping's or default role's
+role must exist first. Default roles are site data: which apps' roles
+every staff member gets is a site's decision, so they belong in a site's
+data (odo-deploy), not an app's.
