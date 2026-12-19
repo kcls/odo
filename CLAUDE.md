@@ -99,7 +99,7 @@ templates, or fixtures.
   the admin UI's generated TS types; `--check` is the drift gate. Commit
   the results whenever handler signatures/schemas change.
 - CI (`.github/workflows/ci.yml`, on PRs and pushes to main/release):
-  clippy `-D warnings` + `cargo test` for all eight crates (odo-auth also
+  clippy `-D warnings` + `cargo test` for all seven crates (odo-auth also
   with `--features saml`), then core typecheck/lint/build and the admin UI's
   tests and build. `openapi-drift.yml` is the spec gate and is enabled.
   The Rust jobs run in the Dockerfiles' build image (`rust:<ver>-bookworm`):
