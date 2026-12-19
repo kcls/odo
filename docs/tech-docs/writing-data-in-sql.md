@@ -70,7 +70,11 @@ application's checkout:
 
 ```bash
 scripts/manage-database.sh deploy-registration   # also revert-, status-, verify-registration
+scripts/manage-database.sh deploy-test-registration   # dev only: tests/fixtures/odo-registration/
 ```
+
+The second loads the application's dev fixtures for odo's database, its
+test users and their roles, as plain SQL like odo's own `tests/fixtures/`.
 
 These commands take the plan from the application's checkout and connect
 to odo's database, not the application's. While an application's

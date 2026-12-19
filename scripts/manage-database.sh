@@ -35,6 +35,11 @@
 #                          commands deploy it with odo's connection and
 #                          registry, not the app's, so its plan can
 #                          require odo's changes (odo:<change>).
+#   tests/fixtures/odo-registration/
+#                          apps only: dev/CI fixtures for odo's database
+#                          (the app's test users and their roles), plain
+#                          SQL like tests/fixtures/, applied there by
+#                          deploy-test-registration.
 
 set -e
 
@@ -54,7 +59,8 @@ source "$SCRIPT_DIR/common.sh"
 # commands, which take the app's plan into odo's database.
 DB_ROOT="$PROJECT_ROOT"
 case "$COMMAND" in
-    deploy-registration|revert-registration|status-registration|verify-registration)
+    deploy-registration|revert-registration|status-registration|verify-registration|\
+    deploy-test-registration)
         DB_ROOT="$ODO_ROOT"
         ;;
 esac
@@ -76,6 +82,7 @@ SQITCH_CORE_DIR="${SQITCH_CORE_DIR:-$SQITCH_DIR/core}"
 SQITCH_DEMO_DIR="${SQITCH_DEMO_DIR:-$SQITCH_DIR/demo-data}"
 SQITCH_REGISTRATION_DIR="${SQITCH_REGISTRATION_DIR:-$SQITCH_DIR/odo-registration}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-$PROJECT_ROOT/tests/fixtures}"
+TEST_REGISTRATION_DIR="${TEST_REGISTRATION_DIR:-$TEST_DATA_DIR/odo-registration}"
 
 # Function to show usage
 usage() {
@@ -106,6 +113,7 @@ usage() {
     echo "  revert-registration [target]  Revert it to target (all of it without one)"
     echo "  status-registration           Show its deployment status"
     echo "  verify-registration           Verify its deployed changes"
+    echo "  deploy-test-registration      Load its dev fixtures (tests/fixtures/odo-registration/)"
     echo
     echo "Test Data Commands:"
     echo "  deploy-test      Deploy test data (idempotent SQL, tests/fixtures/)"
@@ -128,6 +136,8 @@ usage() {
     echo "  SQITCH_REGISTRATION_DIR=/path  Override the app's registration directory"
     echo "                            (default: $SQITCH_REGISTRATION_DIR)"
     echo "  TEST_DATA_DIR=/path       Override fixtures directory (default: $TEST_DATA_DIR)"
+    echo "  TEST_REGISTRATION_DIR=/path  Override the app's odo fixtures directory"
+    echo "                            (default: $TEST_REGISTRATION_DIR)"
     echo
     echo "Note: Database credentials are retrieved from Kubernetes secret by default"
     echo "      but can be overridden with environment variables"
@@ -781,6 +791,9 @@ case "$COMMAND" in
         ;;
     verify-registration)
         sqitch_verify_registration
+        ;;
+    deploy-test-registration)
+        TEST_DATA_DIR="$TEST_REGISTRATION_DIR" deploy_test_data
         ;;
     deploy-test)
         deploy_test_data
